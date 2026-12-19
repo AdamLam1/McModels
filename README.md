@@ -1,0 +1,212 @@
+<div align="center">
+
+# McModels
+
+**Własne modele 3D i skórki postaci dla serwerów Paper — bez modów po stronie gracza.**
+
+Gracz wybiera gotowy model z menu albo wgrywa własny z Blockbench przez stronę WWW.
+Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły gracz w Minecrafcie.
+
+![Paper 26.4](https://img.shields.io/badge/Paper-26.4-2ad4ff?style=flat-square)
+![Java 25](https://img.shields.io/badge/Java-25-7c5cff?style=flat-square)
+![Blockbench](https://img.shields.io/badge/Blockbench-.bbmodel-1e93ff?style=flat-square)
+![Bez modów](https://img.shields.io/badge/klient-vanilla-3fb950?style=flat-square)
+
+<img src="docs/images/hero.png" alt="Rycerz i smok - dwa modele 3D graczy" width="860">
+
+</div>
+
+---
+
+## Spis treści
+
+- [Funkcje](#funkcje)
+- [Galeria](#galeria)
+- [Jak to wygląda w grze](#jak-to-wygląda-w-grze)
+- [Instalacja](#instalacja)
+- [Komendy i uprawnienia](#komendy-i-uprawnienia)
+- [Konfiguracja](#konfiguracja)
+- [Własne modele z Blockbench](#własne-modele-z-blockbench)
+- [Wydajność](#wydajność)
+- [Budowanie](#budowanie)
+- [Ograniczenia](#ograniczenia)
+
+## Funkcje
+
+- 🧍 **Modele 3D zamiast postaci gracza** — każda część modelu to osobna encja `ItemDisplay`, sterowana przez serwer.
+- 🎨 **Skórki 2D 64×64** wyświetlane jako model 3D (klasyczna i slim budowa ciała).
+- 🗡️ **Przedmiot w dłoni** (główna i druga ręka) porusza się razem z ręką i zmienia się od razu po zmianie slotu, podniesieniu, wyrzuceniu czy zamianie rąk (F).
+- 👊 **Zamach ręki** przy uderzeniu, kopaniu, stawianiu bloku i użyciu przedmiotu.
+- 🧘 **Pozy jak u gracza**: kucanie, pływanie, lot na elytrze, siedzenie w pojeździe, sen w łóżku, łuk, kusza, jedzenie i picie, tarcza, trójząb, luneta, róg.
+- 🏷️ **Nick nad głową** z kolorem i prefiksem drużyny, przygaszony przy kucaniu, z obsługą ukrytych nicków i niewidzialności.
+- 🎬 **Animacje z Blockbench** (`idle`, `walk`, `sneak`, `attack`, `swim`, `fly`, `sit` i dowolne zapętlone, np. ogon czy skrzydła), z wyrażeniami Molang.
+- 🌐 **Panel WWW** do wgrywania skórek i modeli prosto z przeglądarki, z jednorazowym linkiem z gry.
+- 📦 **Paczka zasobów generowana automatycznie** i wysyłana graczom przez wbudowany serwer HTTP.
+- 📁 **Folder `import/`** na modele i skórki serwerowe dostępne dla wszystkich graczy.
+- ⚡ **Oszczędne pakiety**: aktualizacje tylko przy zmianie, ograniczony zasięg widoczności i pomijanie kopii, których nikt nie widzi.
+
+## Galeria
+
+Wbudowane modele 3D i skórki dostępne od razu po instalacji:
+
+<img src="docs/images/gallery.png" alt="Galeria wbudowanych modeli i skórek" width="100%">
+
+Menu `/models` w grze i panel do wgrywania własnych plików:
+
+<table>
+<tr>
+<td align="center" width="38%"><img src="docs/images/menu.png" alt="Menu /models" width="100%"><br><sub>Menu wyboru wyglądu w grze</sub></td>
+<td align="center"><img src="docs/images/panel.png" alt="Panel WWW do wgrywania" width="100%"><br><sub>Panel WWW (link z komendy <code>/models upload</code>)</sub></td>
+</tr>
+</table>
+
+## Jak to wygląda w grze
+
+### Pozy
+
+Model przyjmuje te same pozy co zwykła postać gracza:
+
+<img src="docs/images/poses.png" alt="Pozy modelu: kucanie, pływanie, elytra, wózek, sen, łuk, kusza, jedzenie, picie, tarcza" width="100%">
+
+### Zamach ręki
+
+Zamach działa przy prawdziwych akcjach w grze, także przy stawianiu bloków i użyciu przedmiotu, które w Minecrafcie 26.x nie wywołują żadnego zdarzenia Bukkit:
+
+<img src="docs/images/swing.png" alt="Sekwencja zamachu przy kopaniu i stawianiu bloku" width="80%">
+
+### Przedmiot w dłoni
+
+Inni gracze widzą przedmiot dokładnie w dłoni modelu, w punkcie chwytu z Blockbench. Właściciel w widoku F5 widzi przedmiot rysowany przez swoją grę przy dłoni zwykłej postaci, dlatego w jego widoku ręka z przedmiotem przesuwa się w to miejsce (dotyczy tylko modeli z rękami w nietypowym miejscu):
+
+<img src="docs/images/held_items.png" alt="Przedmiot w dłoni modelu z szerokimi rękami" width="80%">
+
+### Nick nad głową
+
+<img src="docs/images/nametags.png" alt="Nick z drużyną, przy kucaniu i za ścianą" width="100%">
+
+### Animacje z Blockbench
+
+Przykładowy model [`examples/Postac_animacje.bbmodel`](examples/Postac_animacje.bbmodel) — każda animacja rusza inną część postaci:
+
+<img src="docs/images/animations.png" alt="Animacje idle, walk, sneak, attack, swim, fly, sit" width="100%">
+
+## Instalacja
+
+1. Potrzebujesz serwera **Paper 26.4** (lub nowszego z tej linii) i **Javy 25**.
+2. Wrzuć `McModels.jar` do folderu `plugins/` i uruchom serwer.
+3. Otwórz port HTTP pluginu (domyślnie **8123**). Przez niego gracze pobierają paczkę zasobów i otwierają panel wgrywania.
+4. Przy grze przez internet ustaw w `config.yml` publiczny adres w `web.public-url`, np. `https://modele.twoj-serwer.pl`.
+5. Gracze dostają paczkę zasobów automatycznie po wejściu. Kto ją odrzuci, widzi zwykłe postacie.
+
+## Komendy i uprawnienia
+
+Komenda główna: `/models` (aliasy: `/model`, `/modele`, `/mcmodels`, `/mm`).
+
+| Komenda | Opis | Uprawnienie |
+|---|---|---|
+| `/models` | Otwiera menu wyboru wyglądu | `mcmodels.use` |
+| `/models list` | Lista dostępnych modeli i skórek | `mcmodels.use` |
+| `/models use <id>` | Zakłada model lub skórkę | `mcmodels.use` |
+| `/models off` | Wraca do zwykłej postaci | `mcmodels.use` |
+| `/models upload` | Wysyła link do panelu wgrywania | `mcmodels.upload` |
+| `/models info` | Stan pluginu: liczba modeli, aktywne modele, aktualizacje encji na sekundę, serwer HTTP | — |
+| `/models reload` | Przeładowuje konfigurację i katalog | `mcmodels.reload` |
+| `/models import [scan]` | Raport importu / ponowne wczytanie folderu `import/` | `mcmodels.admin` |
+| `/models set <gracz> <id\|none>` | Ustawia wygląd innemu graczowi | `mcmodels.admin` |
+| `/models share <id>` / `unshare <id>` | Udostępnia model gracza wszystkim / cofa udostępnienie | `mcmodels.admin` |
+| `/models delete <id>` | Usuwa model lub skórkę | `mcmodels.admin` |
+| `/models reset <gracz>` | Zdejmuje wygląd graczowi | `mcmodels.admin` |
+
+| Uprawnienie | Domyślnie | Opis |
+|---|---|---|
+| `mcmodels.use` | wszyscy | Menu i wybór wyglądu |
+| `mcmodels.upload` | wszyscy | Wgrywanie własnych skórek i modeli |
+| `mcmodels.reload` | OP | Przeładowanie konfiguracji |
+| `mcmodels.admin` | OP | Zarządzanie modelami i folderem `import/` |
+
+## Konfiguracja
+
+Najważniejsze opcje `plugins/McModels/config.yml` (brakujące klucze dopisują się same po aktualizacji pluginu):
+
+| Klucz | Domyślnie | Opis |
+|---|---|---|
+| `web.port` | `8123` | Port serwera HTTP (paczka zasobów i panel WWW) |
+| `web.public-url` | puste | Publiczny adres panelu; puste = wykrycie adresu LAN |
+| `web.max-upload-mb` | `12` | Maksymalny rozmiar wgrywanego pliku |
+| `uploads.max-models-per-player` | `8` | Limit własnych modeli 3D gracza |
+| `uploads.max-skins-per-player` | `12` | Limit własnych skórek gracza |
+| `uploads.token-minutes` | `30` | Ważność linku do panelu |
+| `player-model.scale` | `1.0` | Skala modeli w grze |
+| `player-model.update-range` | `64` | Zasięg (w blokach), z jakiego inni widzą model |
+| `player-model.send-pack-on-join` | `true` | Wysyłanie paczki zasobów po wejściu |
+| `player-model.force-resource-pack` | `false` | Wymuszenie paczki zasobów |
+| `player-model.nametags` | `true` | Nick nad głową modelu |
+| `player-model.held-items` | `true` | Przedmioty w dłoniach modelu |
+| `player-model.idle-sway` | `false` | Kołysanie rąk w spoczynku (bardziej „żywy” wygląd kosztem ok. 40 aktualizacji/s na stojący model) |
+
+## Własne modele z Blockbench
+
+Modele można dodać na dwa sposoby:
+
+- **Gracz** — przez panel WWW (`/models upload`). Model trafia do jego prywatnej listy; admin może go udostępnić wszystkim.
+- **Serwer** — wrzuć plik `.bbmodel` (lub skórkę `.png` 64×64, `_slim.png` = budowa slim) do `plugins/McModels/import/` i wpisz `/models import scan`. Instrukcja jest też w `import/README.txt`.
+
+### Przygotowanie modelu
+
+- Format projektu: **Bedrock Entity**, **Modded Entity**, **Generic Model** lub **Java Block/Item**.
+- Tekstury **osadzone w pliku** (PNG), maks. 512×512 px, do 8 tekstur.
+- Postać patrzy w stronę **-Z**, stopy na wysokości **Y = 0**, ok. **32 px** wzrostu = wzrost gracza (1,8 bloku).
+- Limity: 64 części, 400 kostek, plik do 12 MB.
+
+### Nazwy grup (kości)
+
+| Grupa | Po polsku | Zachowanie |
+|---|---|---|
+| `head` | `glowa` | Obraca się razem z głową gracza |
+| `body` | `tulow`, `korpus` | Tułów, pochyla się przy kucaniu |
+| `right_arm`, `left_arm` | `prawa_reka`, `lewa_reka` | Chód, zamach, łuk, jedzenie, tarcza… |
+| `right_leg`, `left_leg` | `prawa_noga`, `lewa_noga` | Chód, siedzenie |
+| `item_right`, `item_left` | `przedmiot_prawy`, `przedmiot_lewy` | Punkt chwytu przedmiotu (pusta grupa lub lokator w grupie ręki); bez niej przedmiot trafia na koniec ręki |
+
+Pozostałe grupy podążają za rodzicem. Punkt obrotu (pivot) grupy to staw: bark, biodro, szyja.
+
+### Animacje
+
+Zakładka **Animate** w Blockbench: kanały `rotation`, `position`, `scale`, interpolacja `linear`, `catmullrom`, `step`, wartości liczbowe albo wyrażenia Molang (np. `math.sin(query.anim_time * 180) * 30`). Liczy się część nazwy po ostatniej kropce, np. `animation.smok.walk` → `walk`.
+
+| Nazwa | Po polsku | Kiedy gra |
+|---|---|---|
+| `idle` | `spoczynek` | Gdy gracz stoi |
+| `walk` | `chod` | Podczas chodzenia (tempo zależy od prędkości) |
+| `sneak` | `kucanie` | Podczas kucania |
+| `attack` | `atak` | Po uderzeniu (jednorazowo) |
+| `swim` | `plywanie` | Podczas pływania |
+| `fly` | `lot` | Podczas lotu na elytrze |
+| `sit` | `siedzenie` | W pojeździe |
+| *dowolna z pętlą* | | Gra stale, np. ogon czy skrzydła |
+
+Animacje nakładają się na animacje wbudowane. Jeśli animacja `walk`, `sneak`, `swim` itd. rusza głową, tułowiem, ręką lub nogą, wbudowany ruch tej części jest w tej sytuacji wyłączany.
+
+## Wydajność
+
+- Encje są aktualizowane **tylko przy zmianie**. Stojący model nie wysyła żadnych pakietów (przy `idle-sway: false`).
+- Drobne, powolne zmiany są zbierane i wysyłane co 4 ticki z płynną interpolacją po stronie klienta.
+- Inni gracze widzą model i dostają jego aktualizacje tylko w zasięgu `update-range`. Dalej widzą zwykłą postać.
+- Kopie części, których nikt nie widzi, nie dostają pakietów.
+- `/models info` pokazuje bieżącą liczbę aktualizacji encji na sekundę.
+
+## Budowanie
+
+Wymagane: **JDK 25** i **Gradle 9.x**.
+
+```bash
+gradle build
+```
+
+Gotowy plik: `build/libs/McModels.jar`.
+
+## Ograniczenia
+
+- Gracz musi przyjąć paczkę zasobów, żeby widzieć modele 3D.
+- W widoku F5 właściciela przedmiot w dłoni rysuje jego własna gra; plugin dopasowuje do niego rękę modelu (patrz [Przedmiot w dłoni](#przedmiot-w-dłoni)).
+- Plugin korzysta z części wewnętrznego kodu serwera (przez refleksję) do ukrywania własnego ciała gracza i wykrywania zamachu po stronie serwera. Jeśli przyszła wersja Paper to zmieni, plugin zapisze ostrzeżenie w logu i będzie działał dalej bez tych funkcji.
