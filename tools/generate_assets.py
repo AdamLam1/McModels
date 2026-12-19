@@ -1,0 +1,1355 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Generuje wbudowane skorki (64x64 PNG) i modele 3D (spec JSON + tekstury) do zasobow pluginu.
+Uruchom: python tools/generate_assets.py   (w katalogu McModels)
+"""
+import json
+import os
+import shutil
+import sys
+from PIL import Image, ImageDraw
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "src", "main", "resources", "builtin")
+
+
+def adj(color, delta):
+    r, g, b, a = color
+    return (max(0, min(255, r + delta)), max(0, min(255, g + delta)), max(0, min(255, b + delta)), a)
+
+
+def rgb(hexstr, a=255):
+    hexstr = hexstr.lstrip("#")
+    return (int(hexstr[0:2], 16), int(hexstr[2:4], 16), int(hexstr[4:6], 16), a)
+
+
+# =====================================================================  SKORKI
+
+class SkinCanvas:
+    """Plotska 64x64 z prostymi pomocnikami do malowania skorek w stylu Minecraft."""
+
+    def __init__(self, base):
+        self.img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        self.d = ImageDraw.Draw(self.img)
+        self.base = rgb(base)
+        self.skin_model = "CLASSIC"
+
+    def rect(self, x, y, w, h, color):
+        self.d.rectangle([x, y, x + w - 1, y + h - 1], fill=color)
+
+    def px(self, x, y, color):
+        self.d.point((x, y), fill=color)
+
+    def grad(self, x, y, w, h, top=10, bottom=-12):
+        for r in range(h):
+            t = r / max(1, h - 1)
+            c = adj(self.base, round(top + (bottom - top) * t))
+            self.rect(x, y + r, w, 1, c)
+
+    def box(self, x, y, w, h, top=10, bottom=-12, zipper=None):
+        self.grad(x, y, w, h, top, bottom)
+        if zipper is not None:
+            self.rect(x + w // 2, y, 1, h, zipper)
+
+    # rysowanie czesci ciala w ukladzie skorki 64x64
+    def head(self, top_light=12, bottom=-14):
+        for (x, y) in [(8, 0), (16, 0), (0, 8), (8, 8), (16, 8), (24, 8)]:
+            self.grad(x, y, 8, 8, top_light, bottom)
+
+    def body(self):
+        for (x, y, w, h) in [(20, 16, 8, 4), (28, 16, 8, 4), (16, 16, 4, 12), (20, 20, 8, 12), (28, 16, 4, 12), (32, 20, 8, 12)]:
+            self.grad(x, y, w, h, 10, -14)
+
+    def arm(self, right=True):
+        if right:
+            rects = [(40, 16, 4, 4), (44, 16, 4, 4), (40, 20, 4, 12), (44, 20, 4, 12), (48, 20, 4, 12), (52, 20, 4, 12)]
+        else:
+            rects = [(32, 48, 4, 4), (36, 48, 4, 4), (32, 52, 4, 12), (36, 52, 4, 12), (40, 52, 4, 12), (44, 52, 4, 12)]
+        for (x, y, w, h) in rects:
+            self.grad(x, y, w, h, 8, -10)
+
+    def leg(self, right=True):
+        if right:
+            rects = [(0, 0, 0, 0)]  # placeholder
+            # prawa noga: (0,16).. standard
+            rects = [(4, 16, 4, 4), (8, 16, 4, 4), (0, 20, 4, 12), (4, 20, 4, 12), (8, 20, 4, 12), (12, 20, 4, 12)]
+        else:
+            rects = [(20, 48, 4, 4), (24, 48, 4, 4), (16, 52, 4, 12), (20, 52, 4, 12), (24, 52, 4, 12), (28, 52, 4, 12)]
+        for (x, y, w, h) in rects:
+            self.grad(x, y, w, h, 8, -10)
+
+    def overlay_head(self):
+        self.d.rectangle([40, 8, 47, 15], fill=(0, 0, 0, 0))
+        self.d.rectangle([48, 8, 55, 15], fill=(0, 0, 0, 0))
+        self.d.rectangle([32, 8, 39, 15], fill=(0, 0, 0, 0))
+        self.d.rectangle([40, 0, 47, 7], fill=(0, 0, 0, 0))
+        self.d.rectangle([48, 0, 55, 7], fill=(0, 0, 0, 0))
+        self.d.rectangle([56, 8, 63, 15], fill=(0, 0, 0, 0))
+
+    def save(self, path):
+        self.img.save(path, "PNG")
+
+
+def face_basics(s, skin_rgb, skin_dark, eye_white, pupil, mouth=None):
+    """Twarz na przodzie glowy (8,8)."""
+    b = s.base
+    # cienie przy krawedziach
+    s.rect(8, 8, 8, 1, adj(b, 14))
+    s.rect(8, 15, 8, 1, adj(b, -16))
+    # oczy: (9,11)-(10,12) i (13,11)-(14,12)
+    for ex in (9, 13):
+        s.rect(ex, 11, 2, 2, eye_white)
+        s.px(ex + (1 if ex == 13 else 0), 12, pupil)
+        s.px(ex + (1 if ex == 13 else 0), 11, adj(pupil, 30))
+    # brew / cien pod wlosami
+    s.rect(8, 10, 8, 1, adj(b, -18))
+    # nos
+    s.px(11, 13, adj(b, -25) if skin_dark is None else skin_dark)
+    s.px(12, 13, adj(b, -25) if skin_dark is None else skin_dark)
+    if mouth:
+        s.rect(10, 14, 4, 1, mouth)
+    else:
+        s.rect(11, 14, 2, 1, adj(b, -35))
+
+
+def make_skins():
+    skins = []
+
+    # --- 1. Straznik (krolewski gwardzista) ---
+    s = SkinCanvas("3b5d8f")
+    # zbroja: stalowy niebieski + zloty
+    s.head()
+    s.overlay_head()
+    for (x, y) in [(8, 0), (16, 0)]:
+        s.grad(x, y, 8, 8, 25, -10)
+    # helm: przod
+    s.rect(8, 8, 8, 8, rgb("4a6fa6"))
+    s.rect(8, 8, 8, 2, rgb("7fa2d6"))
+    s.rect(9, 11, 6, 1, rgb("1a2233"))
+    s.rect(9, 12, 6, 1, rgb("22304d"))
+    s.rect(11, 13, 2, 3, rgb("3b5d8f"))
+    s.rect(8, 14, 3, 2, rgb("e8b93c"))
+    s.rect(13, 14, 3, 2, rgb("e8b93c"))
+    s.rect(11, 15, 2, 1, rgb("b8862a"))
+    # tyl helmu
+    s.rect(24, 8, 8, 8, rgb("3f5f91"))
+    s.rect(24, 8, 8, 2, rgb("6b8fc2"))
+    s.rect(25, 11, 6, 4, rgb("2c446b"))
+    # boki
+    for x in (0, 16):
+        s.rect(x, 8, 8, 8, rgb("456a9e"))
+        s.rect(x, 8, 8, 2, rgb("7094c8"))
+        s.rect(x + 3, 11, 2, 4, rgb("2c446b"))
+    # zloty grzebien (overlay)
+    s.rect(40 + 3, 1, 2, 6, rgb("e8b93c"))
+    s.rect(48 + 3, 1, 2, 6, rgb("d4a32c"))
+    s.rect(8 + 3, 8 + 0, 2, 2, rgb("ffd75e"))
+    # cialo
+    s.body()
+    # piers: napierśnik
+    s.rect(20, 20, 8, 7, rgb("4a6fa6"))
+    s.rect(20, 20, 8, 1, rgb("86a9dd"))
+    s.rect(23, 21, 2, 6, rgb("e8b93c"))
+    s.rect(20, 27, 8, 1, rgb("b8862a"))
+    s.rect(20, 28, 8, 4, rgb("2c3e5e"))
+    s.rect(20, 28, 8, 1, rgb("e8b93c"))
+    # plecy: peleryna? herb
+    s.rect(32, 20, 8, 10, rgb("34507c"))
+    s.rect(35, 22, 2, 5, rgb("e8b93c"))
+    s.px(35, 23, rgb("b8862a"))
+    s.rect(32, 28, 8, 1, rgb("e8b93c"))
+    # barki / rece
+    s.arm(True); s.arm(False)
+    for (x, y) in [(40, 20), (44, 20), (48, 20), (52, 20), (32, 52), (36, 52), (40, 52), (44, 52)]:
+        s.rect(x, y, 4, 3, rgb("7fa2d6"))
+        s.rect(x, y + 3, 4, 1, rgb("e8b93c"))
+        s.rect(x, y + 8, 4, 1, rgb("b8862a"))
+        s.rect(x, y + 9, 4, 3, rgb("2c3e5e"))
+    # nogi
+    s.leg(True); s.leg(False)
+    for (x, y) in [(0, 20), (4, 20), (8, 20), (12, 20), (16, 52), (20, 52), (24, 52), (28, 52)]:
+        s.rect(x, y, 4, 2, rgb("4a6fa6"))
+        s.rect(x, y + 2, 4, 1, rgb("e8b93c"))
+        s.rect(x, y + 7, 4, 5, rgb("27354f"))
+        s.rect(x, y + 7, 4, 1, rgb("7fa2d6"))
+    s.rect(20, 20, 8, 12, rgb("4a6fa6"))  # nadpisz przod po arm
+    s.rect(20, 20, 8, 1, rgb("86a9dd"))
+    s.rect(23, 21, 2, 6, rgb("e8b93c"))
+    s.rect(21, 23, 2, 2, rgb("2ad4ff"))
+    s.rect(25, 23, 2, 2, rgb("2ad4ff"))
+    s.rect(20, 27, 8, 1, rgb("b8862a"))
+    s.rect(20, 28, 8, 4, rgb("2c3e5e"))
+    skins.append(("straznik", "Straznik", "Królewski gwardzista w stalowej zbroi ze złotymi zdobieniami.", s))
+
+    # --- 2. Neon ---
+    s = SkinCanvas("171a2b")
+    s.head()
+    s.overlay_head()
+    # kaptur
+    for (x, y) in [(8, 0), (16, 0), (0, 8), (24, 8)]:
+        s.rect(x, y, 8, 8, rgb("141628"))
+        s.rect(x, y, 8, 1, rgb("23284a"))
+    s.rect(0, 8, 8, 2, rgb("7c5cff"))
+    s.rect(24, 8, 8, 2, rgb("7c5cff"))
+    s.rect(8, 8, 8, 8, rgb("1b1f38"))
+    s.rect(8, 8, 8, 3, rgb("23284a"))
+    # neonowy wizjer
+    s.rect(9, 10, 6, 3, rgb("0b1020"))
+    s.rect(9, 11, 6, 2, rgb("2ad4ff"))
+    s.rect(10, 11, 1, 2, rgb("b8f4ff"))
+    s.rect(13, 11, 2, 1, rgb("7c5cff"))
+    s.rect(8, 13, 8, 1, rgb("7c5cff"))
+    # maska
+    s.rect(9, 14, 6, 2, rgb("0f1224"))
+    s.rect(11, 14, 2, 1, rgb("2ad4ff"))
+    # uszy kaptura (overlay)
+    s.rect(40 + 1, 1, 2, 3, rgb("7c5cff"))
+    s.rect(48 + 5, 1, 2, 3, rgb("2ad4ff"))
+    # cialo - bluza z neonami
+    s.body()
+    s.rect(20, 20, 8, 12, rgb("171a2b"))
+    s.rect(20, 20, 8, 1, rgb("23284a"))
+    s.rect(20, 22, 8, 2, rgb("7c5cff"))
+    s.rect(21, 22, 2, 2, rgb("b7a6ff"))
+    s.rect(20, 25, 8, 1, rgb("2ad4ff"))
+    s.rect(23, 26, 2, 2, rgb("2ad4ff"))
+    s.rect(20, 30, 8, 2, rgb("0e1020"))
+    # kieszen
+    s.rect(21, 27, 6, 2, rgb("23284a"))
+    s.rect(20, 27, 1, 4, rgb("2ad4ff"))
+    s.rect(27, 27, 1, 4, rgb("2ad4ff"))
+    # plecy
+    s.rect(32, 20, 8, 12, rgb("171a2b"))
+    s.rect(32, 20, 8, 1, rgb("23284a"))
+    s.rect(34, 22, 4, 3, rgb("7c5cff"))
+    s.rect(35, 23, 2, 1, rgb("2ad4ff"))
+    s.rect(32, 28, 8, 1, rgb("2ad4ff"))
+    # rekawy
+    s.arm(True); s.arm(False)
+    for (x, y) in [(40, 20), (44, 20), (48, 20), (52, 20), (32, 52), (36, 52), (40, 52), (44, 52)]:
+        s.rect(x, y, 4, 12, rgb("171a2b"))
+        s.rect(x, y, 4, 1, rgb("23284a"))
+        s.rect(x, y + 3, 4, 2, rgb("7c5cff") if x in (40, 48, 32, 40) else rgb("2ad4ff"))
+        s.rect(x, y + 8, 4, 1, rgb("2ad4ff"))
+        s.rect(x, y + 9, 4, 3, rgb("0e1020"))
+        s.rect(x, y + 11, 4, 1, rgb("2ad4ff"))
+    # spodnie
+    s.leg(True); s.leg(False)
+    for (x, y) in [(0, 20), (4, 20), (8, 20), (12, 20), (16, 52), (20, 52), (24, 52), (28, 52)]:
+        s.rect(x, y, 4, 12, rgb("1f2238"))
+        s.rect(x, y, 4, 1, rgb("2b3050"))
+        s.rect(x, y + 5, 4, 1, rgb("7c5cff"))
+        s.rect(x, y + 8, 4, 4, rgb("101220"))
+        s.rect(x, y + 8, 4, 1, rgb("2ad4ff"))
+    skins.append(("neon", "Neon", "Tajemniczy biegacz w kapturze z neonowym wizjerem.", s))
+
+    # --- 3. Ninja ---
+    s = SkinCanvas("22242e")
+    s.head()
+    s.rect(8, 8, 8, 8, rgb("242733"))
+    s.rect(8, 8, 8, 2, rgb("333748"))
+    # oczy
+    s.rect(9, 10, 2, 1, rgb("f5f5ff")); s.rect(13, 10, 2, 1, rgb("f5f5ff"))
+    s.px(10, 10, rgb("e04141")); s.px(13, 10, rgb("e04141"))
+    s.rect(8, 11, 8, 1, rgb("1a1c25"))
+    # maska z czerwonym szalikiem
+    s.rect(8, 12, 8, 4, rgb("b8303a"))
+    s.rect(8, 12, 8, 1, rgb("e0555e"))
+    s.rect(8, 15, 8, 1, rgb("8a1f28"))
+    s.rect(10, 13, 4, 1, rgb("d1444d"))
+    # boki i tyl glowy
+    s.rect(0, 8, 8, 8, rgb("1c1e28")); s.rect(16, 8, 8, 8, rgb("1c1e28")); s.rect(24, 8, 8, 8, rgb("1c1e28"))
+    s.rect(0, 13, 8, 3, rgb("b8303a")); s.rect(16, 13, 8, 3, rgb("b8303a"))
+    s.rect(24, 12, 8, 4, rgb("a52a34"))
+    s.rect(24, 12, 8, 1, rgb("e0555e"))
+    # cialo
+    s.body()
+    s.rect(20, 20, 8, 12, rgb("22242e"))
+    s.rect(20, 20, 8, 1, rgb("333748"))
+    s.rect(20, 20, 2, 5, rgb("b8303a"))
+    s.rect(26, 20, 2, 5, rgb("b8303a"))
+    s.rect(24, 21, 1, 8, rgb("15161d"))
+    s.rect(20, 28, 8, 1, rgb("b8303a"))
+    s.rect(20, 29, 8, 3, rgb("1a1c25"))
+    s.rect(32, 20, 8, 12, rgb("1c1e28"))
+    s.rect(32, 20, 8, 1, rgb("2c2f3d"))
+    s.rect(34, 22, 4, 4, rgb("b8303a"))
+    s.rect(32, 28, 8, 1, rgb("b8303a"))
+    # pas z katana na plecach
+    s.rect(33, 21, 1, 10, rgb("0f1016"))
+    s.rect(34, 22, 1, 7, rgb("c9cedc"))
+    s.rect(34, 22, 1, 1, rgb("f2f5ff"))
+    s.rect(35, 28, 2, 1, rgb("8a6a2a"))
+    s.arm(True); s.arm(False)
+    for (x, y) in [(40, 20), (44, 20), (48, 20), (52, 20), (32, 52), (36, 52), (40, 52), (44, 52)]:
+        s.rect(x, y, 4, 12, rgb("22242e"))
+        s.rect(x, y, 4, 1, rgb("333748"))
+        s.rect(x, y + 2, 4, 2, rgb("b8303a"))
+        s.rect(x, y + 7, 4, 1, rgb("15161d"))
+        s.rect(x, y + 8, 4, 3, rgb("c9cedc"))
+        s.rect(x, y + 11, 4, 1, rgb("8c93a5"))
+    s.leg(True); s.leg(False)
+    for (x, y) in [(0, 20), (4, 20), (8, 20), (12, 20), (16, 52), (20, 52), (24, 52), (28, 52)]:
+        s.rect(x, y, 4, 12, rgb("1c1e28"))
+        s.rect(x, y, 4, 1, rgb("2b2e3c"))
+        s.rect(x, y + 5, 4, 1, rgb("b8303a"))
+        s.rect(x, y + 8, 4, 4, rgb("13141b"))
+        s.rect(x, y + 8, 4, 1, rgb("333748"))
+    skins.append(("ninja", "Cień Ninja", "Cichy wojownik nocy z czerwonym szalikiem.", s))
+
+    # --- 4. Czarodziej ---
+    s = SkinCanvas("5d3fa8")
+    s.head()
+    s.overlay_head()
+    # twarz + broda
+    s.rect(8, 8, 8, 8, rgb("e8b98f"))
+    face_basics(s, rgb("e8b98f"), rgb("c8956a"), rgb("f7fbff"), rgb("3a5bc7"), rgb("8a4b3a"))
+    # broda
+    s.rect(8, 13, 8, 1, rgb("eef1ff"))
+    s.rect(9, 14, 6, 1, rgb("dfe4f7"))
+    # wlosy siwe po bokach/tyl
+    for x in (0, 16, 24):
+        s.rect(x, 8, 8, 8, rgb("dfe4f7"))
+        s.rect(x, 8, 8, 2, rgb("f4f6ff"))
+        s.rect(x, 14, 8, 2, rgb("bfc7e0"))
+    # czapka (overlay): gwiazdy
+    s.rect(40, 2, 8, 6, rgb("4a2d8f"))
+    s.rect(40, 8, 8, 8, rgb("4a2d8f"))
+    s.rect(40, 8, 8, 2, rgb("e8b93c"))
+    for i, (dx, dy) in enumerate([(1, 1), (4, 3), (6, 0), (2, 5), (5, 6), (7, 4)]):
+        s.rect(40 + dx, 8 + dy, 2, 1, rgb("ffd75e"))
+        s.rect(40 + dx + (0 if dy % 2 else 0), 8 + dy - 1, 1, 3, rgb("ffd75e"))
+    s.rect(8, 0, 8, 8, rgb("4a2d8f")); s.rect(16, 0, 8, 8, rgb("3d2478"))
+    s.rect(8, 0, 8, 2, rgb("5d3fa8"))
+    # cialo: szata
+    s.body()
+    s.rect(20, 20, 8, 12, rgb("5d3fa8"))
+    s.rect(20, 20, 8, 1, rgb("7c5cff"))
+    s.rect(20, 21, 8, 2, rgb("e8b93c"))
+    s.rect(23, 21, 2, 8, rgb("4a2d8f"))
+    s.rect(21, 22, 1, 6, rgb("e8b93c")); s.rect(26, 22, 1, 6, rgb("e8b93c"))
+    s.rect(20, 26, 8, 1, rgb("7c5cff"))
+    s.rect(24, 26, 1, 1, rgb("2ad4ff"))
+    s.rect(20, 30, 8, 2, rgb("3d2478"))
+    s.rect(32, 20, 8, 12, rgb("4a2d8f"))
+    s.rect(32, 20, 8, 1, rgb("6b4bc0"))
+    # gwiazdy na plecach
+    for (dx, dy) in [(2, 3), (5, 5), (3, 8)]:
+        s.rect(32 + dx, 20 + dy, 1, 3, rgb("ffd75e")); s.rect(31 + dx, 21 + dy, 3, 1, rgb("ffd75e"))
+    s.arm(True); s.arm(False)
+    for (x, y) in [(40, 20), (44, 20), (48, 20), (52, 20), (32, 52), (36, 52), (40, 52), (44, 52)]:
+        s.rect(x, y, 4, 12, rgb("5d3fa8"))
+        s.rect(x, y, 4, 1, rgb("7c5cff"))
+        s.rect(x, y + 2, 4, 2, rgb("e8b93c"))
+        s.rect(x, y + 8, 4, 1, rgb("3d2478"))
+        s.rect(x, y + 9, 4, 3, rgb("e8b98f"))
+    s.leg(True); s.leg(False)
+    for (x, y) in [(0, 20), (4, 20), (8, 20), (12, 20), (16, 52), (20, 52), (24, 52), (28, 52)]:
+        s.rect(x, y, 4, 12, rgb("3d2478"))
+        s.rect(x, y, 4, 1, rgb("5d3fa8"))
+        s.rect(x, y + 8, 4, 4, rgb("2a1a55"))
+        s.rect(x, y + 8, 4, 1, rgb("7c5cff"))
+    skins.append(("czarodziej", "Arcymag", "Potężny czarodziej w gwieździstej szacie i brodatej czapce.", s))
+
+    # --- 5. Pirat ---
+    s = SkinCanvas("8a2f2f")
+    s.head()
+    s.overlay_head()
+    s.rect(8, 8, 8, 8, rgb("d99c6b"))
+    face_basics(s, rgb("d99c6b"), rgb("b47b4f"), rgb("f7fbff"), rgb("4a3520"), rgb("6b3e2a"))
+    # broda
+    s.rect(8, 14, 8, 2, rgb("3a2418"))
+    s.rect(9, 13, 6, 1, rgb("4a2f1f"))
+    # opaska na oko
+    s.rect(8, 10, 8, 2, rgb("1a1a1f"))
+    s.rect(8, 10, 8, 1, rgb("33333c"))
+    # oko prawe (widoczne)
+    s.rect(9, 10, 1, 1, rgb("1a1a1f"))
+    # wlosy
+    s.rect(0, 8, 8, 6, rgb("3a2418")); s.rect(16, 8, 8, 6, rgb("3a2418")); s.rect(24, 8, 8, 7, rgb("3a2418"))
+    s.rect(24, 14, 8, 2, rgb("4a2f1f"))
+    s.rect(8, 0, 8, 8, rgb("3a2418")); s.rect(16, 0, 8, 8, rgb("2e1c12"))
+    # kapelusz pirata (overlay)
+    for x in range(40, 48):
+        for y in range(8, 16):
+            s.px(x, y, rgb("24242c"))
+    s.rect(40, 8, 8, 2, rgb("e8b93c"))
+    s.rect(42, 10, 4, 5, rgb("24242c")); s.rect(43, 11, 2, 3, rgb("f2f2f2"))
+    s.rect(43, 12, 2, 1, rgb("24242c"))
+    # cialo: plaszcz
+    s.body()
+    s.rect(20, 20, 8, 12, rgb("8a2f2f"))
+    s.rect(20, 20, 8, 1, rgb("b54444"))
+    s.rect(20, 21, 2, 9, rgb("e8b93c")); s.rect(26, 21, 2, 9, rgb("e8b93c"))
+    s.rect(21, 22, 1, 7, rgb("f5e6c8")); s.rect(26, 22, 1, 7, rgb("f5e6c8"))
+    s.rect(23, 22, 2, 8, rgb("f1f1f1"))
+    s.rect(23, 23, 2, 1, rgb("c9c9c9")); s.rect(23, 25, 2, 1, rgb("c9c9c9")); s.rect(23, 27, 2, 1, rgb("c9c9c9"))
+    s.rect(20, 30, 8, 2, rgb("1f1f28"))
+    s.rect(23, 30, 2, 2, rgb("e8b93c"))
+    s.rect(32, 20, 8, 12, rgb("712424"))
+    s.rect(32, 20, 8, 1, rgb("9a3a3a"))
+    s.rect(34, 22, 4, 4, rgb("e8b93c")); s.rect(35, 23, 2, 2, rgb("1f1f28"))
+    # rekawy
+    s.arm(True); s.arm(False)
+    for (x, y) in [(40, 20), (44, 20), (48, 20), (52, 20), (32, 52), (36, 52), (40, 52), (44, 52)]:
+        s.rect(x, y, 4, 12, rgb("8a2f2f"))
+        s.rect(x, y, 4, 1, rgb("b54444"))
+        s.rect(x, y + 1, 4, 1, rgb("e8b93c"))
+        s.rect(x, y + 6, 4, 2, rgb("f5e6c8"))
+        s.rect(x, y + 9, 4, 3, rgb("d99c6b"))
+    s.leg(True); s.leg(False)
+    for (x, y) in [(0, 20), (4, 20), (8, 20), (12, 20), (16, 52), (20, 52), (24, 52), (28, 52)]:
+        s.rect(x, y, 4, 12, rgb("2a2a3a"))
+        s.rect(x, y, 4, 1, rgb("3c3c52"))
+        s.rect(x, y + 8, 4, 4, rgb("3a2418"))
+        s.rect(x, y + 8, 4, 1, rgb("5c3d2a"))
+    skins.append(("pirat", "Kapitan Piratów", "Stary wilk morski w czerwonym płaszczu i pirackim kapeluszu.", s))
+
+    # --- 6. Robot skorka ---
+    s = SkinCanvas("dfe6f2")
+    s.head(); s.overlay_head()
+    # panel glowy
+    s.rect(8, 8, 8, 8, rgb("e8eef8"))
+    s.rect(8, 8, 8, 1, rgb("ffffff"))
+    s.rect(9, 9, 6, 1, rgb("b9c6dc"))
+    s.rect(9, 10, 6, 3, rgb("101828"))
+    s.rect(10, 11, 1, 1, rgb("2ad4ff")); s.rect(11, 11, 1, 1, rgb("2ad4ff"))
+    s.rect(13, 11, 1, 1, rgb("2ad4ff")); s.rect(14, 11, 1, 1, rgb("2ad4ff"))
+    s.rect(8, 14, 8, 2, rgb("b9c6dc"))
+    for x in range(9, 15, 2):
+        s.rect(x, 14, 1, 1, rgb("6b7a94"))
+    # boki glowy - radiatory
+    for x in (0, 16, 24):
+        s.rect(x, 8, 8, 8, rgb("d5deec"))
+        s.rect(x, 8, 8, 1, rgb("f4f8ff"))
+        s.rect(x + 1, 10, 6, 1, rgb("9fb0ca"))
+        s.rect(x + 1, 12, 6, 1, rgb("9fb0ca"))
+        s.rect(x + 1, 14, 6, 1, rgb("9fb0ca"))
+    s.rect(24, 10, 8, 4, rgb("b9c6dc"))
+    s.rect(26, 11, 4, 2, rgb("2ad4ff"))
+    # czulki (overlay)
+    s.rect(40 + 3, 1, 2, 5, rgb("9fb0ca"))
+    s.rect(48 + 3, 1, 2, 5, rgb("9fb0ca"))
+    s.rect(40 + 3, 0, 2, 1, rgb("ff5c7a"))
+    s.rect(48 + 3, 0, 2, 1, rgb("2ad4ff"))
+    # cialo
+    s.body()
+    s.rect(20, 20, 8, 12, rgb("e8eef8"))
+    s.rect(20, 20, 8, 1, rgb("ffffff"))
+    s.rect(20, 21, 8, 3, rgb("c3d0e4"))
+    s.rect(20, 24, 8, 4, rgb("17a8cc"))
+    s.rect(21, 25, 2, 2, rgb("d6f8ff")); s.rect(25, 25, 2, 2, rgb("d6f8ff"))
+    s.rect(23, 25, 2, 2, rgb("0e7d9c"))
+    s.rect(20, 28, 8, 1, rgb("9fb0ca"))
+    s.rect(21, 29, 2, 2, rgb("ff5c7a"))
+    s.rect(25, 29, 2, 2, rgb("3ddc84"))
+    s.rect(20, 31, 8, 1, rgb("b9c6dc"))
+    s.rect(32, 20, 8, 12, rgb("d5deec"))
+    s.rect(32, 20, 8, 1, rgb("f4f8ff"))
+    s.rect(33, 22, 6, 6, rgb("b9c6dc"))
+    s.rect(34, 24, 4, 2, rgb("2ad4ff"))
+    s.rect(32, 29, 8, 1, rgb("9fb0ca"))
+    s.arm(True); s.arm(False)
+    for (x, y) in [(40, 20), (44, 20), (48, 20), (52, 20), (32, 52), (36, 52), (40, 52), (44, 52)]:
+        s.rect(x, y, 4, 12, rgb("dfe6f2"))
+        s.rect(x, y, 4, 1, rgb("ffffff"))
+        s.rect(x, y + 2, 4, 1, rgb("9fb0ca"))
+        s.rect(x, y + 5, 4, 2, rgb("17a8cc"))
+        s.rect(x, y + 9, 4, 3, rgb("aebdd4"))
+    s.leg(True); s.leg(False)
+    for (x, y) in [(0, 20), (4, 20), (8, 20), (12, 20), (16, 52), (20, 52), (24, 52), (28, 52)]:
+        s.rect(x, y, 4, 12, rgb("dfe6f2"))
+        s.rect(x, y, 4, 1, rgb("ffffff"))
+        s.rect(x, y + 4, 4, 1, rgb("9fb0ca"))
+        s.rect(x, y + 8, 4, 4, rgb("aebdd4"))
+        s.rect(x, y + 8, 4, 1, rgb("2ad4ff"))
+    skins.append(("robot_skin", "Android", "Biały robot z niebieskim wizjerem i świecącym rdzeniem.", s))
+
+    # --- 7. Krol ---
+    s = SkinCanvas("6b2d8f")
+    s.head(); s.overlay_head()
+    s.rect(8, 8, 8, 8, rgb("e6b68c"))
+    face_basics(s, rgb("e6b68c"), rgb("c48f66"), rgb("f7fbff"), rgb("4a6b3a"), rgb("7a3b2a"))
+    # broda krolewska
+    s.rect(8, 14, 8, 2, rgb("6b4a2f"))
+    s.rect(9, 13, 6, 1, rgb("7f5a3a"))
+    # wlosy
+    s.rect(0, 8, 8, 8, rgb("4a2f1c")); s.rect(16, 8, 8, 8, rgb("4a2f1c")); s.rect(24, 8, 8, 8, rgb("3a2415"))
+    s.rect(8, 0, 8, 8, rgb("4a2f1c")); s.rect(16, 0, 8, 8, rgb("3a2415"))
+    # korona (overlay)
+    for x in range(40, 48):
+        for y in range(8, 16):
+            s.px(x, y, rgb("e8b93c"))
+    s.rect(40, 13, 8, 3, rgb("d4a32c"))
+    for x in (40, 43, 45, 48 - 1):
+        s.rect(x, 9, 1, 4, rgb("ffd75e"))
+    for x in (41, 44, 46):
+        s.rect(x, 11, 1, 2, rgb("d4a32c"))
+    s.rect(40, 14, 8, 1, rgb("8a1f28"))
+    s.rect(43, 14, 2, 1, rgb("2ad4ff"))
+    # cialo: krolewski plaszcz
+    s.body()
+    s.rect(20, 20, 8, 12, rgb("6b2d8f"))
+    s.rect(20, 20, 8, 1, rgb("8d46b5"))
+    # futrzany kolnierz
+    s.rect(20, 21, 8, 2, rgb("f2f2f2")); s.rect(20, 21, 8, 1, rgb("ffffff")); s.rect(20, 22, 8, 1, rgb("d4d4dc"))
+    s.rect(23, 23, 2, 9, rgb("e8b93c"))
+    s.rect(20, 23, 1, 9, rgb("e8b93c")); s.rect(27, 23, 1, 9, rgb("e8b93c"))
+    s.rect(21, 24, 6, 1, rgb("8a1f28")); s.rect(21, 26, 6, 1, rgb("8a1f28"))
+    s.rect(24, 24, 1, 6, rgb("ff5c7a"))
+    s.rect(20, 30, 8, 2, rgb("e8b93c"))
+    s.rect(22, 30, 1, 2, rgb("2ad4ff")); s.rect(25, 30, 1, 2, rgb("ff5c7a"))
+    # plecy - czerwony plaszcz
+    s.rect(32, 20, 8, 12, rgb("8a1f28"))
+    s.rect(32, 20, 8, 1, rgb("b8303a"))
+    s.rect(32, 21, 8, 2, rgb("f2f2f2"))
+    s.rect(35, 24, 2, 6, rgb("e8b93c"))
+    s.px(35, 25, rgb("6b2d8f")); s.px(36, 27, rgb("6b2d8f"))
+    s.arm(True); s.arm(False)
+    for (x, y) in [(40, 20), (44, 20), (48, 20), (52, 20), (32, 52), (36, 52), (40, 52), (44, 52)]:
+        s.rect(x, y, 4, 12, rgb("6b2d8f"))
+        s.rect(x, y, 4, 2, rgb("f2f2f2"))
+        s.rect(x, y + 2, 4, 1, rgb("e8b93c"))
+        s.rect(x, y + 8, 4, 1, rgb("e8b93c"))
+        s.rect(x, y + 9, 4, 3, rgb("e6b68c"))
+    s.leg(True); s.leg(False)
+    for (x, y) in [(0, 20), (4, 20), (8, 20), (12, 20), (16, 52), (20, 52), (24, 52), (28, 52)]:
+        s.rect(x, y, 4, 12, rgb("3d1a55"))
+        s.rect(x, y, 4, 1, rgb("5a2b7a"))
+        s.rect(x, y + 8, 4, 4, rgb("2a1218"))
+        s.rect(x, y + 8, 4, 1, rgb("e8b93c"))
+    skins.append(("krol", "Król", "Władca w purpurowej szacie, gronostajowym płaszczu i złotej koronie.", s))
+
+    # --- 8. Smok (smokowiec) ---
+    s = SkinCanvas("3f8f5f")
+    s.head(); s.overlay_head()
+    # łuski na glowie
+    for (x, y) in [(8, 0), (16, 0), (0, 8), (16, 8), (24, 8)]:
+        for yy in range(0, 8, 2):
+            for xx in range(0, 8, 2):
+                s.rect(x + xx, y + yy, 2, 2, rgb("4aa06c") if (xx + yy) % 4 == 0 else rgb("367d53"))
+                s.px(x + xx, y + yy, rgb("62b37e"))
+    # przod pyska
+    s.rect(8, 8, 8, 8, rgb("4aa06c"))
+    s.rect(8, 8, 8, 1, rgb("73c48f"))
+    s.rect(8, 12, 8, 4, rgb("c9d66a"))  # jasny pysk
+    s.rect(8, 13, 8, 1, rgb("a8b654"))
+    # oczy jak u gada
+    for ex in (9, 13):
+        s.rect(ex, 10, 2, 1, rgb("ffe14d"))
+        s.px(ex + 1, 10, rgb("1a1a1a"))
+    # nozdrza
+    s.px(10, 13, rgb("5a6b2a")); s.px(13, 13, rgb("5a6b2a"))
+    s.rect(9, 15, 6, 1, rgb("3c4a1a"))
+    # rogi (overlay) - na boki/gora
+    for (x, y) in [(40, 1), (52, 2), (42, 9), (54, 9), (34, 10), (36, 0), (48, 0), (50, 11)]:
+        s.rect(x, y, 2, 3, rgb("e8d9a8"))
+    # cialo: luski + jasny brzuch
+    s.body()
+    s.rect(20, 20, 8, 12, rgb("3f8f5f"))
+    for yy in range(0, 12, 2):
+        for xx in range(0, 8, 2):
+            s.rect(20 + xx, 20 + yy, 2, 2, rgb("4aa06c") if (xx // 2 + yy // 2) % 2 == 0 else rgb("367d53"))
+    s.rect(21, 22, 6, 9, rgb("d3dd7a"))
+    s.rect(21, 22, 6, 1, rgb("e8f09c"))
+    for yy in range(24, 31, 2):
+        s.rect(22, yy, 4, 1, rgb("b3bf5e"))
+    s.rect(20, 20, 8, 1, rgb("62b37e"))
+    s.rect(20, 30, 8, 2, rgb("2c6b44"))
+    # plecy - skrzydla (rysunek)
+    s.rect(32, 20, 8, 12, rgb("367d53"))
+    s.rect(33, 21, 2, 10, rgb("8a5a3a"))
+    s.rect(35, 21, 4, 3, rgb("a8b654")); s.rect(35, 25, 4, 2, rgb("a8b654")); s.rect(35, 28, 3, 2, rgb("a8b654"))
+    s.rect(35, 21, 1, 9, rgb("c9d66a"))
+    s.rect(38, 22, 1, 8, rgb("2c6b44"))
+    # rece z pazurami
+    s.arm(True); s.arm(False)
+    for (x, y) in [(40, 20), (44, 20), (48, 20), (52, 20), (32, 52), (36, 52), (40, 52), (44, 52)]:
+        s.rect(x, y, 4, 12, rgb("3f8f5f"))
+        s.rect(x, y, 4, 1, rgb("62b37e"))
+        for yy in range(1, 7, 2):
+            s.rect(x, y + yy, 4, 2, rgb("4aa06c") if yy % 4 == 1 else rgb("367d53"))
+        s.rect(x, y + 8, 4, 2, rgb("d3dd7a"))
+        s.rect(x, y + 10, 4, 2, rgb("e8d9a8"))
+        s.rect(x + 1, y + 11, 1, 1, rgb("5a4a3a")); s.rect(x + 2, y + 11, 1, 1, rgb("5a4a3a"))
+    s.leg(True); s.leg(False)
+    for (x, y) in [(0, 20), (4, 20), (8, 20), (12, 20), (16, 52), (20, 52), (24, 52), (28, 52)]:
+        s.rect(x, y, 4, 12, rgb("3f8f5f"))
+        s.rect(x, y, 4, 1, rgb("62b37e"))
+        for yy in range(1, 8, 2):
+            s.rect(x, y + yy, 4, 2, rgb("4aa06c") if yy % 4 == 1 else rgb("367d53"))
+        s.rect(x, y + 8, 4, 4, rgb("d3dd7a"))
+        s.rect(x, y + 11, 4, 1, rgb("e8d9a8"))
+    skins.append(("smoczek", "Smok", "Smokolud z zielonymi łuskami, rogami i skrzydłami na plecach.", s))
+
+    # --- 9. Astronauta ---
+    s = SkinCanvas("eef1f7")
+    s.head(); s.overlay_head()
+    s.rect(8, 8, 8, 8, rgb("eef1f7"))
+    s.rect(8, 8, 8, 1, rgb("ffffff"))
+    # zlote lustro wizjera
+    s.rect(9, 9, 6, 5, rgb("e8a93c"))
+    s.rect(9, 9, 6, 1, rgb("ffd77a"))
+    s.rect(10, 10, 2, 2, rgb("ffe9b0"))
+    s.rect(12, 12, 3, 2, rgb("c9862a"))
+    s.rect(9, 14, 6, 1, rgb("6b7a94"))
+    # boki/tyl
+    for x in (0, 16, 24):
+        s.rect(x, 8, 8, 8, rgb("dfe4ee"))
+        s.rect(x, 8, 8, 1, rgb("f8faff"))
+        s.rect(x, 13, 8, 1, rgb("b9c2d4"))
+    s.rect(24, 10, 8, 3, rgb("c6cfdf"))
+    s.rect(26, 11, 4, 1, rgb("ff8a3c"))
+    # cialo: kombinezon
+    s.body()
+    s.rect(20, 20, 8, 12, rgb("eef1f7"))
+    s.rect(20, 20, 8, 1, rgb("ffffff"))
+    s.rect(20, 23, 8, 2, rgb("ff8a3c"))
+    s.rect(20, 23, 8, 1, rgb("ffb072"))
+    s.rect(22, 26, 4, 3, rgb("c6cfdf"))
+    s.rect(23, 27, 1, 1, rgb("3ddc84")); s.rect(24, 27, 2, 1, rgb("6b7a94"))
+    s.rect(20, 30, 8, 2, rgb("b9c2d4"))
+    # plecak (na plecach)
+    s.rect(32, 20, 8, 12, rgb("dfe4ee"))
+    s.rect(32, 20, 8, 1, rgb("f8faff"))
+    s.rect(33, 22, 6, 7, rgb("c6cfdf"))
+    s.rect(34, 23, 4, 2, rgb("3d6bb3"))
+    s.rect(34, 26, 2, 2, rgb("ff8a3c"))
+    s.rect(37, 26, 1, 2, rgb("3ddc84"))
+    s.rect(32, 30, 8, 2, rgb("9aa5b8"))
+    s.arm(True); s.arm(False)
+    for (x, y) in [(40, 20), (44, 20), (48, 20), (52, 20), (32, 52), (36, 52), (40, 52), (44, 52)]:
+        s.rect(x, y, 4, 12, rgb("eef1f7"))
+        s.rect(x, y, 4, 2, rgb("f8faff"))
+        s.rect(x, y + 2, 4, 1, rgb("ff8a3c"))
+        s.rect(x, y + 5, 4, 1, rgb("b9c2d4"))
+        s.rect(x, y + 9, 4, 3, rgb("c6cfdf"))
+        s.rect(x, y + 11, 4, 1, rgb("6b7a94"))
+    s.leg(True); s.leg(False)
+    for (x, y) in [(0, 20), (4, 20), (8, 20), (12, 20), (16, 52), (20, 52), (24, 52), (28, 52)]:
+        s.rect(x, y, 4, 12, rgb("eef1f7"))
+        s.rect(x, y, 4, 1, rgb("ffffff"))
+        s.rect(x, y + 3, 4, 1, rgb("ff8a3c"))
+        s.rect(x, y + 7, 4, 1, rgb("b9c2d4"))
+        s.rect(x, y + 8, 4, 4, rgb("c6cfdf"))
+        s.rect(x, y + 8, 4, 1, rgb("6b7a94"))
+    skins.append(("astronauta", "Kosmonauta", "Biały kombinezon kosmiczny ze złotym wizjerem i plecakiem tlenowym.", s))
+
+    # zapis
+    os.makedirs(os.path.join(OUT, "skins"), exist_ok=True)
+    cat = []
+    for sid, name, desc, canvas in skins:
+        fn = f"skins/{sid}.png"
+        canvas.save(os.path.join(OUT, "skins", f"{sid}.png"))
+        cat.append({"id": sid, "name": name, "description": desc, "model": canvas.skin_model, "file": fn})
+    return cat
+
+
+# =====================================================================  MODELE 3D
+
+FACE_NAMES = ["north", "south", "east", "west", "up", "down"]
+
+
+def face_rects(u, v, w, h, d):
+    return {
+        "east": (u, v + d, d, h),
+        "north": (u + d, v + d, w, h),
+        "west": (u + d + w, v + d, d, h),
+        "south": (u + 2 * d + w, v + d, w, h),
+        "up": (u + d, v, w, d),
+        "down": (u + d + w, v, w, d),
+    }
+
+
+class ModelBuilder:
+    def __init__(self, mid, name, tw=128, th=128, scale=1.0):
+        self.id = mid
+        self.name = name
+        self.scale = scale
+        self.tw, self.th = tw, th
+        self.img = Image.new("RGBA", (tw, th), (0, 0, 0, 0))
+        self.draw = ImageDraw.Draw(self.img)
+        self.cx, self.cy, self.rowh = 2, 2, 0
+        self.parts = []
+        self.cur = None
+
+    def part(self, name, role="static", parent=None, pivot=(0, 0, 0), rotation=(0, 0, 0)):
+        self.cur = {
+            "name": name, "role": role, "parent": parent,
+            "pivot": [float(x) for x in pivot], "rotation": [float(x) for x in rotation], "cubes": [],
+        }
+        self.parts.append(self.cur)
+        return self
+
+    def _alloc(self, bw, bh):
+        if self.cx + bw + 2 > self.tw:
+            self.cx = 2
+            self.cy += self.rowh + 2
+            self.rowh = 0
+        if self.cy + bh + 2 > self.th:
+            raise RuntimeError(f"Atlas pelny w modelu {self.id} ({self.tw}x{self.th})")
+        x, y = self.cx, self.cy
+        self.cx += bw + 2
+        self.rowh = max(self.rowh, bh)
+        return x, y
+
+    def cube(self, frm, to, color, decor=None, faces=None):
+        """Dodaje kostke. color: hex lub RGB; decor: dict face -> fn(draw, x, y, w, h) w pikselach twarzy."""
+        frm = [int(round(x)) for x in frm]
+        to = [int(round(x)) for x in to]
+        w, h, d = to[0] - frm[0], to[1] - frm[1], to[2] - frm[2]
+        assert w > 0 and h > 0 and d > 0, (frm, to)
+        base = rgb(color) if isinstance(color, str) else color
+        u, v = self._alloc(2 * d + 2 * w, d + h)
+        rects = face_rects(u, v, w, h, d)
+        sel = faces if faces else FACE_NAMES
+        for fn in sel:
+            x, y, fw, fh = rects[fn]
+            # delikatny gradient pionowy + rozjasnienie gornej krawedzi
+            for row in range(fh):
+                t = row / max(1, fh - 1)
+                c = adj(base, round(12 - 26 * t))
+                self.draw.line([(x, y + row), (x + fw - 1, y + row)], fill=c)
+            if fw > 2 and fh > 2:
+                self.draw.line([(x, y), (x + fw - 1, y)], fill=adj(base, 22))
+                self.draw.line([(x, y), (x, y + fh - 1)], fill=adj(base, 8))
+                self.draw.line([(x + fw - 1, y), (x + fw - 1, y + fh - 1)], fill=adj(base, -20))
+                self.draw.line([(x, y + fh - 1), (x + fw - 1, y + fh - 1)], fill=adj(base, -26))
+            if decor and fn in decor and decor[fn]:
+                decor[fn](self.draw, x, y, fw, fh, base)
+        cube = {
+            "from": [float(x) for x in frm],
+            "to": [float(x) for x in to],
+            "faces": {
+                fn: {"tex": 0, "uv": [rects[fn][0], rects[fn][1], rects[fn][0] + rects[fn][2], rects[fn][1] + rects[fn][3]]}
+                for fn in sel
+            },
+        }
+        self.cur["cubes"].append(cube)
+        return cube
+
+    def save(self):
+        d = os.path.join(OUT, "models", self.id)
+        os.makedirs(d, exist_ok=True)
+        spec = {
+            "format": 1, "name": self.name, "scale": self.scale,
+            "textures": [{"name": "tex.png", "width": self.tw, "height": self.th}],
+            "parts": self.parts,
+        }
+        with open(os.path.join(d, "model.json"), "w", encoding="utf-8") as f:
+            json.dump(spec, f, ensure_ascii=False)
+        self.img.save(os.path.join(d, "tex_0.png"), "PNG")
+        return self.id
+
+
+# pomocniki dekoracji twarzy (x,y,w,h to prostokat twarzy w atlasie)
+def box(d, x, y, w, h, dx, dy, dw, dh, color):
+    d.rectangle([x + dx, y + dy, x + dx + dw - 1, y + dy + dh - 1], fill=color if len(color) == 4 else rgb(color))
+
+
+def frame(d, x, y, w, h, color, inset=0):
+    c = color if len(color) == 4 else rgb(color)
+    x0, y0, x1, y1 = x + inset, y + inset, x + w - 1 - inset, y + h - 1 - inset
+    d.line([(x0, y0), (x1, y0)], fill=c)
+    d.line([(x0, y1), (x1, y1)], fill=c)
+    d.line([(x0, y0), (x0, y1)], fill=c)
+    d.line([(x1, y0), (x1, y1)], fill=c)
+
+
+def eyes(d, x, y, w, h, eye_color, pupil_color=None, row=2, size=2, gap=2):
+    """Rysuje parę oczu na twarzy (zakladajac w~8)."""
+    ex1 = x + 1
+    ex2 = x + w - 1 - size - (gap - 2)
+    d.rectangle([ex1, y + row, ex1 + size - 1, y + row + size - 1], fill=eye_color)
+    d.rectangle([ex2, y + row, ex2 + size - 1, y + row + size - 1], fill=eye_color)
+    if pupil_color:
+        d.point((ex1 + size - 1, y + row + size - 1), fill=pupil_color)
+        d.point((ex2 + size - 1, y + row + size - 1), fill=pupil_color)
+
+
+def build_robot():
+    b = ModelBuilder("robot", "Robot bojowy", tw=128, th=128)
+    cyan = rgb("2ad4ff")
+    dark = rgb("2b3550")
+    steel = rgb("b9c6dc")
+
+    def head_decor(d, x, y, w, h, base):
+        # wizjer
+        box(d, x, y, w, h, 1, 2, 6, 2, "101828")
+        box(d, x, y, w, h, 2, 2, 1, 2, cyan)
+        box(d, x, y, w, h, 5, 2, 1, 2, cyan)
+        box(d, x, y, w, h, 2, 5, 4, 1, "9fb0ca")
+        # uszy/radiator
+        box(d, x, y, w, h, 0, 6, 1, 2, "ff5c7a")
+        box(d, x, y, w, h, 7, 6, 1, 2, cyan)
+
+    b.part("head", "head", parent="body", pivot=(0, 24, 0))
+    b.cube((-4, 24, -4), (4, 32, 4), "e8eef8", {"north": head_decor})
+    # czulki
+    b.cube((-2, 32, -1), (-1, 36, 0), "9fb0ca", {
+        "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, 1, 1, "ff5c7a", ),
+    })
+    b.cube((1, 32, -1), (2, 36, 0), "9fb0ca", {
+        "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, 1, 1, cyan),
+    })
+
+    def chest_decor(d, x, y, w, h, base):
+        # rdzen
+        box(d, x, y, w, h, 2, 2, 4, 3, "101828")
+        box(d, x, y, w, h, 3, 2, 2, 3, cyan)
+        box(d, x, y, w, h, 3, 3, 1, 1, "b8f4ff")
+        box(d, x, y, w, h, 0, 8, 8, 1, "9fb0ca")
+        box(d, x, y, w, h, 1, 10, 2, 1, "ff5c7a")
+        box(d, x, y, w, h, 5, 10, 2, 1, "3ddc84")
+
+    def back_decor(d, x, y, w, h, base):
+        box(d, x, y, w, h, 2, 1, 4, 5, "b9c6dc")
+        box(d, x, y, w, h, 3, 2, 2, 1, cyan)
+        box(d, x, y, w, h, 3, 4, 2, 1, "6b7a94")
+        box(d, x, y, w, h, 0, 8, 8, 1, "9fb0ca")
+
+    b.part("body", "body", parent=None, pivot=(0, 12, 0))
+    b.cube((-4, 12, -2), (4, 24, 2), "e8eef8", {"north": chest_decor, "south": back_decor})
+    # miednica
+    b.cube((-4, 10, -2), (4, 12, 2), "9fb0ca", {
+        "north": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 1, 0, 2, 2, "ff5c7a"), box(d, x, y, w, h, 5, 0, 2, 2, "3ddc84")),
+    })
+
+    def arm_decor(side):
+        def dec(d, x, y, w, h, base):
+            box(d, x, y, w, h, 0, 1, w, 1, cyan)
+            box(d, x, y, w, h, 0, 3, w, 1, "9fb0ca")
+            box(d, x, y, w, h, 0, 8, w, 3, "9fb0ca")
+            box(d, x, y, w, h, 1, 9, 2, 1, "6b7a94")
+        return dec
+
+    for name, role, parent, x0, x1 in [("arm_right", "arm_right", "body", 5, 9), ("arm_left", "arm_left", "body", -9, -5)]:
+        b.part(name, role, parent=parent, pivot=((x0 + x1) / 2, 23, 0))
+        # bark (static w tej samej czesci)
+        b.cube((x0 - (0 if x0 > 0 else 1), 21, -3), (x1 + (1 if x0 > 0 else 0), 24, 3), "dfe6f2", {"north": arm_decor(1)})
+        b.cube((x0, 12, -2), (x1, 21, 2), "e8eef8", {"north": arm_decor(1), "south": arm_decor(1),
+                                                      "east": arm_decor(1), "west": arm_decor(1)})
+
+    def leg_decor(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, w, 3, "9fb0ca")
+        box(d, x, y, w, h, 0, 1, w, 1, cyan)
+        box(d, x, y, w, h, 0, 8, w, 4, "2b3550")
+        box(d, x, y, w, h, 0, 8, w, 1, cyan)
+
+    for name, role, x0, x1 in [("leg_right", "leg_right", 1, 5), ("leg_left", "leg_left", -5, -1)]:
+        b.part(name, role, parent="body", pivot=((x0 + x1) / 2, 12, 0))
+        b.cube((x0, 0, -2), (x1, 11, 2), "dfe6f2", {"north": leg_decor, "south": leg_decor, "east": leg_decor, "west": leg_decor})
+        b.cube((x0, 0, -3), (x1, 2, 3), "2b3550", {
+            "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, cyan),
+        })
+    return b.save()
+
+
+def build_knight():
+    b = ModelBuilder("rycerz", "Rycerz", tw=128, th=128)
+    gold = rgb("e8b93c")
+    gold_d = rgb("b8862a")
+    red = rgb("b8303a")
+    steel_d = rgb("3b4a66")
+
+    def helm_decor(d, x, y, w, h, base):
+        # wizjer
+        box(d, x, y, w, h, 1, 3, 6, 2, "141a26")
+        box(d, x, y, w, h, 2, 4, 1, 1, "2ad4ff")
+        box(d, x, y, w, h, 5, 4, 1, 1, "2ad4ff")
+        box(d, x, y, w, h, 3, 5, 2, 1, "2b3550")
+        # zloty pasek
+        box(d, x, y, w, h, 0, 1, 8, 1, gold)
+        box(d, x, y, w, h, 0, 7, 8, 2, gold_d)
+        box(d, x, y, w, h, 3, 0, 2, 9, gold)
+
+    def helm_side(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 1, w, 1, gold)
+        box(d, x, y, w, h, 0, 7, w, 2, gold_d)
+        box(d, x, y, w, h, 1, 3, w - 2, 3, "33415c")
+
+    b.part("head", "head", parent="body", pivot=(0, 24, 0))
+    b.cube((-4, 24, -4), (4, 33, 4), "9fb0ca", {"north": helm_decor, "east": helm_side, "west": helm_side})
+    # grzebien / pioro na helmie
+    b.cube((-1, 33, -4), (1, 37, 3), "c0392b", {
+        "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 2, red),
+        "east": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, w, 2, red), box(d, x, y, w, h, 0, h - 3, w, 3, "e0555e")),
+        "west": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, w, 2, red), box(d, x, y, w, h, 0, h - 3, w, 3, "e0555e")),
+    })
+
+    def chest(d, x, y, w, h, base):
+        box(d, x, y, w, h, 1, 1, 8, 2, gold)
+        box(d, x, y, w, h, 4, 2, 2, 8, gold)
+        box(d, x, y, w, h, 2, 4, 2, 3, "7fa2d6")
+        box(d, x, y, w, h, 6, 4, 2, 3, "7fa2d6")
+        box(d, x, y, w, h, 0, 8, 10, 1, gold_d)
+        box(d, x, y, w, h, 1, 9, 8, 3, steel_d)
+        box(d, x, y, w, h, 4, 9, 2, 1, gold)
+
+    def back(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 6, 10, 1, gold_d)
+        box(d, x, y, w, h, 1, 0, 8, 1, gold)
+
+    b.part("body", "body", parent=None, pivot=(0, 12, 0))
+    b.cube((-5, 12, -3), (5, 24, 3), "8fa3c2", {"north": chest, "south": back})
+    # pas
+    b.cube((-5, 10, -3), (5, 12, 3), "5c4a2a", {
+        "north": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 4, 0, 2, 2, gold),),
+    })
+    # peleryna
+    b.part("knight_cape", "static", parent="body", pivot=(0, 23, 3), rotation=(8, 0, 0))
+    b.cube((-5, 2, 3), (5, 22, 4), "a52a34", {
+        "south": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, 10, 2, gold), box(d, x, y, w, h, 0, h - 2, 10, 2, gold),
+                                               box(d, x, y, w, h, 0, 5, 1, h - 5, gold_d), box(d, x, y, w, h, 9, 5, 1, h - 5, gold_d),
+                                               box(d, x, y, w, h, 3, 7, 4, 4, gold), box(d, x, y, w, h, 4, 8, 2, 2, red)),
+    })
+
+    def arm_dec(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 2, w, 1, gold)
+        box(d, x, y, w, h, 0, 6, w, 1, gold_d)
+        box(d, x, y, w, h, 0, 9, w, 2, steel_d)
+
+    def pauldron(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, w, 1, gold)
+        box(d, x, y, w, h, 0, h - 2, w, 2, gold_d)
+
+    for name, role, x0, x1, px in [("arm_right", "arm_right", 5, 10, 7.5), ("arm_left", "arm_left", -10, -5, -7.5)]:
+        b.part(name, role, parent="body", pivot=(px, 23, 0))
+        b.cube((x0 - (1 if px > 0 else 0), 22, -3), (x1 + (0 if px > 0 else 1), 26, 3), "a9bcd8",
+               {"north": pauldron, "south": pauldron, "east": pauldron, "west": pauldron, "up": pauldron})
+        b.cube((x0, 13, -2), (x1, 22, 2), "9fb0ca", {"north": arm_dec, "south": arm_dec, "east": arm_dec, "west": arm_dec})
+        b.cube((x0 + 1, 11, -2), (x1 - 1, 13, 2), steel_d, {"north": arm_dec, "east": arm_dec, "west": arm_dec})
+
+    # tarcza na lewym ramieniu
+    b.part("knight_shield", "static", parent="arm_left", pivot=(-7.5, 23, 0))
+    b.cube((-13, 8, -2), (-11, 20, 2), "7a5a2a", {
+        "west": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, 4, 1, "d9a94a"), box(d, x, y, w, h, 0, h - 1, 4, 1, "d9a94a"),
+                                              box(d, x, y, w, h, 0, 0, 1, h, "d9a94a"), box(d, x, y, w, h, 3, 0, 1, h, "d9a94a"),
+                                              box(d, x, y, w, h, 1, 3, 2, 6, "b9c6dc"), box(d, x, y, w, h, 1, 5, 2, 2, "b8303a")),
+    })
+
+    def leg_dec(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, w, 2, "7fa2d6")
+        box(d, x, y, w, h, 0, 5, w, 2, gold)
+        box(d, x, y, w, h, 0, 9, w, 3, steel_d)
+        box(d, x, y, w, h, 0, 9, w, 1, "2b3550")
+
+    for name, role, x0, x1, px in [("leg_right", "leg_right", 1, 5, 3), ("leg_left", "leg_left", -5, -1, -3)]:
+        b.part(name, role, parent="body", pivot=(px, 12, 0))
+        b.cube((x0, 3, -2), (x1, 12, 2), "8fa3c2", {"north": leg_dec, "south": leg_dec, "east": leg_dec, "west": leg_dec})
+        b.cube((x0, 0, -3), (x1, 3, 3), steel_d, {
+            "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, gold),
+            "east": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, gold),
+            "west": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, gold),
+        })
+    return b.save()
+
+
+def build_dragon():
+    b = ModelBuilder("smok", "Smok", tw=128, th=128)
+    scale_l = rgb("62b37e")
+    belly = rgb("d3dd7a")
+    bone = rgb("e8d9a8")
+    mem = rgb("2f6b5a")
+    mem_l = rgb("3f9174")
+
+    def head_dec(d, x, y, w, h, base):
+        # oczy
+        box(d, x, y, w, h, 1, 2, 2, 1, "ffe14d")
+        box(d, x, y, w, h, 5, 2, 2, 1, "ffe14d")
+        box(d, x, y, w, h, 2, 2, 1, 1, "1a1a1a")
+        box(d, x, y, w, h, 6, 2, 1, 1, "1a1a1a")
+        # luski na czole
+        for yy in range(4, 8, 2):
+            for xx in range(0, 8, 2):
+                box(d, x, y, w, h, xx, yy, 2, 2, "4aa06c" if (xx + yy) % 4 == 0 else "367d53")
+
+    def snout_dec(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, 6, 1, "e8f09c")
+        box(d, x, y, w, h, 1, 1, 1, 1, "5a6b2a")
+        box(d, x, y, w, h, 4, 1, 1, 1, "5a6b2a")
+        box(d, x, y, w, h, 1, 3, 4, 1, "3c4a1a")
+        box(d, x, y, w, h, 1, 3, 1, 1, "f5f5f5")
+        box(d, x, y, w, h, 4, 3, 1, 1, "f5f5f5")
+
+    b.part("head", "head", parent="body", pivot=(0, 24, 0))
+    b.cube((-4, 24, -4), (4, 32, 4), "4aa06c", {"north": head_dec})
+    b.cube((-3, 24, -7), (3, 28, -4), "c9d66a", {"north": snout_dec, "east": lambda d, x, y, w, h, base: box(d, x, y, w, h, 1, 1, 2, 1, "5a6b2a"),
+                                                   "west": lambda d, x, y, w, h, base: box(d, x, y, w, h, 1, 1, 2, 1, "5a6b2a")})
+    for hx in (-3, 2):
+        b.cube((hx, 32, -2), (hx + 1, 36, 0), bone, {
+            "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, "fff3cc"),
+        })
+
+    def chest(d, x, y, w, h, base):
+        for yy in range(0, 12, 2):
+            for xx in range(0, 8, 2):
+                box(d, x, y, w, h, xx, yy, 2, 2, "4aa06c" if (xx // 2 + yy // 2) % 2 == 0 else "367d53")
+        box(d, x, y, w, h, 1, 2, 6, 9, belly)
+        box(d, x, y, w, h, 1, 2, 6, 1, "e8f09c")
+        for yy in range(4, 11, 2):
+            box(d, x, y, w, h, 2, yy, 4, 1, "b3bf5e")
+        box(d, x, y, w, h, 0, 0, 8, 1, scale_l)
+
+    b.part("body", "body", parent=None, pivot=(0, 12, 0))
+    b.cube((-4, 12, -3), (4, 24, 3), "3f8f5f", {"north": chest})
+    b.cube((-4, 10, -3), (4, 12, 3), "367d53", {
+        "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, 8, 1, belly),
+    })
+
+    def wing_dec(side):
+        def dec(d, x, y, w, h, base):
+            # blona ze zyłkami
+            for yy in range(0, h, 3):
+                box(d, x, y, w, h, 0, yy, w, 1, mem)
+            box(d, x, y, w, h, 0, 0, 1, h, "367d53")
+            if side > 0:
+                box(d, x, y, w, h, 0, 0, w, 1, "4aa06c")
+            else:
+                box(d, x, y, w, h, 0, 0, w, 1, "4aa06c")
+            box(d, x, y, w, h, 2, 2, 3, 3, mem_l)
+            box(d, x, y, w, h, w - 5, 3, 3, 3, mem_l)
+        return dec
+
+    b.part("dragon_wings", "static", parent="body", pivot=(0, 22, 3))
+    b.cube((-18, 11, 3), (-4, 23, 4), "3f9174", {"south": wing_dec(-1), "north": wing_dec(1)})
+    b.cube((4, 11, 3), (18, 23, 4), "3f9174", {"south": wing_dec(1), "north": wing_dec(-1)})
+    # pazury skrzydel
+    b.cube((-19, 22, 3), (-18, 25, 4), bone)
+    b.cube((18, 22, 3), (19, 25, 4), bone)
+
+    # ogon
+    b.part("dragon_tail", "static", parent="body", pivot=(0, 13, 3))
+    b.cube((-2, 10, 3), (2, 14, 17), "3f8f5f", {
+        "up": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, 4, 2, "367d53"),),
+        "east": lambda d, x, y, w, h, base: [box(d, x, y, w, h, 0, yy, w, 1, "d3dd7a") for yy in range(4, h, 3)],
+        "west": lambda d, x, y, w, h, base: [box(d, x, y, w, h, 0, yy, w, 1, "d3dd7a") for yy in range(4, h, 3)],
+    })
+    b.cube((-1, 11, 17), (1, 13, 23), "367d53", {
+        "up": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, 2, 2, belly),
+    })
+    b.cube((-3, 14, 18), (3, 15, 22), "4aa06c", {
+        "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, 6, 1, bone),
+    })
+
+    def limb_dec(d, x, y, w, h, base):
+        for yy in range(1, 8, 2):
+            box(d, x, y, w, h, 0, yy, w, 1, "4aa06c" if yy % 4 == 1 else "367d53")
+        box(d, x, y, w, h, 0, 8, w, 2, belly)
+        box(d, x, y, w, h, 0, h - 2, w, 2, bone)
+
+    for name, role, x0, x1, px in [("arm_right", "arm_right", 4, 8, 6), ("arm_left", "arm_left", -8, -4, -6)]:
+        b.part(name, role, parent="body", pivot=(px, 23, 0))
+        b.cube((x0, 12, -2), (x1, 23, 2), "3f8f5f", {"north": limb_dec, "south": limb_dec, "east": limb_dec, "west": limb_dec})
+        b.cube((x0 + 1, 24, -1), (x1 - 1, 27, 1), bone, {
+            "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, "fff3cc"),
+        })
+
+    for name, role, x0, x1, px in [("leg_right", "leg_right", 0, 4, 2), ("leg_left", "leg_left", -4, 0, -2)]:
+        b.part(name, role, parent="body", pivot=(px, 12, 0))
+        b.cube((x0, 3, -2), (x1, 12, 2), "3f8f5f", {"north": limb_dec, "south": limb_dec, "east": limb_dec, "west": limb_dec})
+        b.cube((x0, 0, -5), (x1, 3, 2), "367d53", {
+            "north": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 1, 1, 2, bone), box(d, x, y, w, h, 3, 1, 1, 2, bone)),
+            "up": lambda d, x, y, w, h, base: box(d, x, y, w, h, 2, 1, 4, 2, belly),
+        })
+    return b.save()
+
+
+def build_cat():
+    b = ModelBuilder("kot", "Kot Łasuch", tw=128, th=128)
+    orange = rgb("f09a3e")
+    dark = rgb("c97424")
+    white = rgb("fff4e0")
+    pink = rgb("ff8fa3")
+
+    def head_front(d, x, y, w, h, base):
+        # paski na czole
+        for sx in (1, 4, 7):
+            box(d, x, y, w, h, sx, 0, 1, 3, dark)
+        # oczy
+        for ex in (1, 6):
+            box(d, x, y, w, h, ex, 4, 3, 3, "f5f5f5")
+            box(d, x, y, w, h, ex + 1, 4, 1, 3, "3ddc84")
+            box(d, x, y, w, h, ex + 1, 5, 1, 1, "111111")
+        # biale policzki / pyszczek
+        box(d, x, y, w, h, 2, 6, 6, 4, white)
+        box(d, x, y, w, h, 4, 6, 2, 2, pink)
+        box(d, x, y, w, h, 4, 8, 1, 1, dark)
+        box(d, x, y, w, h, 3, 8, 1, 1, dark)
+        box(d, x, y, w, h, 6, 8, 1, 1, dark)
+        # wasy
+        box(d, x, y, w, h, 0, 7, 2, 1, dark)
+        box(d, x, y, w, h, 8, 7, 2, 1, dark)
+        box(d, x, y, w, h, 0, 9, 2, 1, dark)
+        box(d, x, y, w, h, 8, 9, 2, 1, dark)
+
+    b.part("head", "head", parent="body", pivot=(0, 18, 0))
+    b.cube((-5, 18, -5), (5, 28, 4), "f2a246", {"north": head_front})
+    # uszy
+    for name, x0, x1 in [("ear_l", 2, 5), ("ear_r", -5, -2)]:
+        b.cube((x0, 28, -3), (x1, 32, 0), "f2a246", {
+            "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 1, 1, 1, 2, pink),
+        })
+
+    def belly_front(d, x, y, w, h, base):
+        for sx in (1, 4):
+            box(d, x, y, w, h, sx, 0, 1, 3, dark)
+        box(d, x, y, w, h, 1, 3, 6, 7, white)
+        box(d, x, y, w, h, 2, 1, 4, 2, "cf3b4a")  # obroza
+        box(d, x, y, w, h, 3, 2, 2, 1, "ffd75e")  # dzwoneczek
+
+    b.part("body", "body", parent=None, pivot=(0, 8, 0))
+    b.cube((-4, 8, -2), (4, 18, 2), "f09a3e", {"north": belly_front})
+
+    def paw_dec(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, w, 2, dark)
+        box(d, x, y, w, h, 0, h - 2, w, 2, white)
+
+    for name, role, x0, x1, px in [("arm_right", "arm_right", 4, 8, 6), ("arm_left", "arm_left", -8, -4, -6)]:
+        b.part(name, role, parent="body", pivot=(px, 17, 0))
+        b.cube((x0, 9, -1), (x1, 17, 2), "f2a246", {"north": paw_dec, "south": paw_dec, "east": paw_dec, "west": paw_dec, "down": paw_dec})
+
+    for name, role, x0, x1, px in [("leg_right", "leg_right", 1, 4, 2.5), ("leg_left", "leg_left", -4, -1, -2.5)]:
+        b.part(name, role, parent="body", pivot=(px, 8, 0))
+        b.cube((x0, 0, -2), (x1, 8, 2), "f09a3e", {
+            "north": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, w, 4, white), box(d, x, y, w, h, 0, 0, w, 1, pink)),
+            "south": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, w, 4, white), box(d, x, y, w, h, 0, 0, w, 1, pink)),
+            "east": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 4, white),
+            "west": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 4, white),
+        })
+
+    # ogon
+    b.part("cat_tail", "static", parent="body", pivot=(0, 10, 2))
+    b.cube((-1, 11, 2), (1, 25, 3), "f09a3e", {
+        "east": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, w, 5, dark), box(d, x, y, w, h, 0, 7, w, 2, dark)),
+        "west": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, w, 5, dark), box(d, x, y, w, h, 0, 7, w, 2, dark)),
+    })
+    b.cube((-1, 25, 2), (1, 30, 3), "fff4e0", {
+        "east": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, h - 2, w, 2, "f09a3e"),
+        "west": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, h - 2, w, 2, "f09a3e"),
+    })
+    return b.save()
+
+
+def build_astronaut():
+    b = ModelBuilder("astronauta", "Kosmonauta", tw=128, th=128)
+    orange_c = rgb("ff8a3c")
+    visor = rgb("e8a93c")
+
+    def helmet_front(d, x, y, w, h, base):
+        box(d, x, y, w, h, 1, 2, 8, 5, "e8a93c")
+        box(d, x, y, w, h, 1, 2, 8, 1, "ffd77a")
+        box(d, x, y, w, h, 2, 3, 2, 2, "ffe9b0")
+        box(d, x, y, w, h, 6, 5, 2, 2, "c9862a")
+        box(d, x, y, w, h, 2, 4, 1, 2, "c9862a")
+        box(d, x, y, w, h, 1, 7, 8, 1, "9fb0ca")
+        box(d, x, y, w, h, 0, 0, 10, 1, "ffffff")
+        box(d, x, y, w, h, 4, 0, 2, 1, orange_c)
+        box(d, x, y, w, h, 8, 1, 1, 2, "3ddc84")
+
+    def helmet_side(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, w, 1, "ffffff")
+        box(d, x, y, w, h, 1, 4, w - 2, 2, "c6cfdf")
+        box(d, x, y, w, h, 4, 5, 2, 1, orange_c)
+
+    b.part("head", "head", parent="body", pivot=(0, 24, 0))
+    b.cube((-5, 24, -5), (5, 33, 5), "eef1f7", {"north": helmet_front, "east": helmet_side, "west": helmet_side})
+    b.cube((-4, 23, -4), (4, 24, 4), "9fb0ca", {
+        "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 1, 0, 6, 1, orange_c),
+    })
+
+    def chest(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, 10, 1, "ffffff")
+        box(d, x, y, w, h, 0, 3, 10, 2, orange_c)
+        box(d, x, y, w, h, 0, 3, 10, 1, "ffb072")
+        box(d, x, y, w, h, 2, 6, 6, 3, "c6cfdf")
+        box(d, x, y, w, h, 3, 7, 1, 1, "3ddc84")
+        box(d, x, y, w, h, 5, 7, 2, 1, "6b7a94")
+        box(d, x, y, w, h, 4, 9, 2, 1, "ff5c7a")
+        box(d, x, y, w, h, 0, 10, 10, 2, "b9c2d4")
+        box(d, x, y, w, h, 1, 11, 1, 1, "6b7a94")
+        box(d, x, y, w, h, 8, 11, 1, 1, "6b7a94")
+
+    def back_dec(d, x, y, w, h, base):
+        box(d, x, y, w, h, 1, 2, 8, 9, "c6cfdf")
+        box(d, x, y, w, h, 2, 3, 3, 3, "3d6bb3")
+        box(d, x, y, w, h, 2, 7, 3, 3, "6b7a94")
+        box(d, x, y, w, h, 6, 4, 2, 2, "3ddc84")
+        box(d, x, y, w, h, 6, 8, 2, 1, orange_c)
+
+    b.part("body", "body", parent=None, pivot=(0, 12, 0))
+    b.cube((-5, 12, -3), (5, 24, 3), "eef1f7", {"north": chest, "south": back_dec})
+
+    # plecak tlenowy
+    b.part("astro_backpack", "static", parent="body", pivot=(0, 24, 3))
+    b.cube((-4, 13, 3), (4, 25, 6), "dfe4ee", {
+        "south": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 1, 1, 2, 9, "b9c2d4"), box(d, x, y, w, h, 5, 1, 2, 9, "b9c2d4"),
+                                               box(d, x, y, w, h, 1, 1, 2, 2, orange_c), box(d, x, y, w, h, 5, 1, 2, 2, orange_c),
+                                               box(d, x, y, w, h, 1, 5, 2, 1, "6b7a94"), box(d, x, y, w, h, 5, 5, 2, 1, "6b7a94")),
+        "up": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 1, 1, 2, 2, "9fb0ca"), box(d, x, y, w, h, 5, 1, 2, 2, "9fb0ca")),
+    })
+    b.cube((3, 25, 4), (4, 30, 5), "9fb0ca", {
+        "south": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, "ff5c7a"),
+    })
+
+    def arm_dec(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, w, 2, "f8faff")
+        box(d, x, y, w, h, 0, 2, w, 1, orange_c)
+        box(d, x, y, w, h, 0, 5, w, 1, "b9c2d4")
+        box(d, x, y, w, h, 0, 8, w, 1, "b9c2d4")
+        box(d, x, y, w, h, 0, 9, w, 2, "6b7a94")
+
+    for name, role, x0, x1, px in [("arm_right", "arm_right", 6, 10, 8), ("arm_left", "arm_left", -10, -6, -8)]:
+        b.part(name, role, parent="body", pivot=(px, 23, 0))
+        b.cube((x0 - (1 if px > 0 else 0), 20, -3), (x1 + (0 if px > 0 else 1), 24, 3), "eef1f7", {
+            "north": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, w, 1, "ffffff"), box(d, x, y, w, h, 0, h - 2, w, 2, orange_c)),
+            "east": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, w, 1, "ffffff"), box(d, x, y, w, h, 0, h - 2, w, 2, orange_c)),
+            "west": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, w, 1, "ffffff"), box(d, x, y, w, h, 0, h - 2, w, 2, orange_c)),
+        })
+        b.cube((x0, 12, -2), (x1, 20, 2), "eef1f7", {"north": arm_dec, "south": arm_dec, "east": arm_dec, "west": arm_dec})
+        b.cube((x0, 10, -2), (x1, 12, 2), "6b7a94", {"north": arm_dec, "east": arm_dec, "west": arm_dec})
+
+    def leg_dec(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, w, 1, "ffffff")
+        box(d, x, y, w, h, 0, 2, w, 1, orange_c)
+        box(d, x, y, w, h, 0, 6, w, 1, "b9c2d4")
+        box(d, x, y, w, h, 0, 7, w, 2, "6b7a94")
+
+    for name, role, x0, x1, px in [("leg_right", "leg_right", 1, 5, 3), ("leg_left", "leg_left", -5, -1, -3)]:
+        b.part(name, role, parent="body", pivot=(px, 12, 0))
+        b.cube((x0, 3, -2), (x1, 12, 2), "eef1f7", {"north": leg_dec, "south": leg_dec, "east": leg_dec, "west": leg_dec})
+        b.cube((x0, 0, -3), (x1, 3, 3), "6b7a94", {
+            "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, "9fb0ca"),
+            "east": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, "9fb0ca"),
+            "west": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, w, 1, "9fb0ca"),
+        })
+    return b.save()
+
+
+def build_ninja():
+    b = ModelBuilder("cien", "Cień", tw=128, th=128)
+    purple = rgb("8a5cff")
+    purple_l = rgb("b79cff")
+    red = rgb("c0392b")
+
+    def mask_front(d, x, y, w, h, base):
+        # pas z oczami
+        box(d, x, y, w, h, 0, 2, 6, 2, "c9cedc")
+        box(d, x, y, w, h, 1, 2, 1, 1, "b79cff")
+        box(d, x, y, w, h, 4, 2, 1, 1, "b79cff")
+        box(d, x, y, w, h, 1, 3, 4, 1, "7a52e0")
+        # maska
+        box(d, x, y, w, h, 0, 5, 6, 3, "2a2438")
+        box(d, x, y, w, h, 1, 6, 4, 1, "3a3150")
+        box(d, x, y, w, h, 0, 0, 6, 1, "242733")
+
+    def head_side(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 2, w, 2, "c9cedc")
+        box(d, x, y, w, h, 0, 5, w, 3, "2a2438")
+        box(d, x, y, w, h, 1, 3, w - 2, 1, purple)
+
+    b.part("head", "head", parent="body", pivot=(0, 24, 0))
+    b.cube((-3, 24, -3), (3, 32, 3), "242733", {"north": mask_front, "east": head_side, "west": head_side,
+                                                  "south": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 2, w, 2, "c9cedc"), box(d, x, y, w, h, 1, 3, w - 2, 1, purple))})
+    # chustka / ogon opaski z tylu glowy
+    b.cube((-1, 27, 3), (1, 29, 4), purple, {"south": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, 2, 1, purple_l)})
+    b.cube((1, 20, 3), (2, 28, 4), purple, {
+        "south": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, 1, 2, purple_l), box(d, x, y, w, h, 0, h - 2, 1, 2, purple_l)),
+    })
+    b.cube((-2, 22, 3), (0, 28, 4), purple, {
+        "south": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, 2, 2, purple_l), box(d, x, y, w, h, 1, 2, 1, h - 4, purple_l)),
+    })
+
+    def chest(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, 6, 1, "333748")
+        box(d, x, y, w, h, 0, 2, 6, 1, purple)
+        box(d, x, y, w, h, 2, 3, 2, 2, purple_l)
+        box(d, x, y, w, h, 1, 5, 4, 1, "7a52e0")
+        box(d, x, y, w, h, 0, 8, 6, 2, "1a1c25")  # pas
+        box(d, x, y, w, h, 2, 8, 2, 2, purple)  # klamra
+        box(d, x, y, w, h, 0, 10, 6, 2, "1a1c25")
+
+    def back_dec(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, 6, 1, "333748")
+        box(d, x, y, w, h, 0, 2, 6, 1, purple)
+        box(d, x, y, w, h, 0, 8, 6, 2, "1a1c25")
+        box(d, x, y, w, h, 1, 3, 4, 3, "2a2438")
+        box(d, x, y, w, h, 2, 4, 2, 1, purple_l)
+
+    b.part("body", "body", parent=None, pivot=(0, 12, 0))
+    b.cube((-3, 12, -2), (3, 24, 2), "22242e", {"north": chest, "south": back_dec})
+
+    # katana na plecach (obrocona wzgledem pivotu)
+    b.part("ninja_katana", "static", parent="body", pivot=(0, 19, 3), rotation=(0, 0, -32))
+    b.cube((-1, 2, 3), (0, 10, 4), "2a1a12", {
+        "south": lambda d, x, y, w, h, base: [box(d, x, y, w, h, 0, yy, 1, 1, "d4a32c") for yy in range(0, h, 2)],
+    })
+    b.cube((-2, 10, 3), (1, 11, 5), "d4a32c", {
+        "south": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 0, 3, 1, "ffd75e"),
+    })
+    b.cube((-1, 11, 3), (0, 31, 4), "cfd8ea", {
+        "south": lambda d, x, y, w, h, base: (box(d, x, y, w, h, 0, 0, 1, 2, "9aa7c2"), box(d, x, y, w, h, 0, h - 3, 1, 3, "f4f8ff"),
+                                               box(d, x, y, w, h, 0, 5, 1, 1, purple)),
+    })
+
+    def sleeve(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, w, 2, "333748")
+        box(d, x, y, w, h, 0, 2, w, 1, purple)
+        box(d, x, y, w, h, 0, 4, w, 2, "2a2438")
+        box(d, x, y, w, h, 0, 8, w, 1, purple_l)
+        box(d, x, y, w, h, 0, 9, w, 2, "3a3150")
+
+    for name, role, x0, x1, px in [("arm_right", "arm_right", 3, 6, 4.5), ("arm_left", "arm_left", -6, -3, -4.5)]:
+        b.part(name, role, parent="body", pivot=(px, 23, 0))
+        b.cube((x0, 13, -1), (x1, 23, 2), "242733", {"north": sleeve, "south": sleeve, "east": sleeve, "west": sleeve})
+        b.cube((x0, 11, -1), (x1, 13, 2), "c9cedc", {
+            "north": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 1, w, 1, "6b7285"),
+            "east": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 1, w, 1, "6b7285"),
+            "west": lambda d, x, y, w, h, base: box(d, x, y, w, h, 0, 1, w, 1, "6b7285"),
+        })
+
+    def leg_dec(d, x, y, w, h, base):
+        box(d, x, y, w, h, 0, 0, w, 1, "2f3345")
+        box(d, x, y, w, h, 0, 4, w, 1, purple)
+        box(d, x, y, w, h, 0, 7, w, 2, "3a3150")
+        box(d, x, y, w, h, 0, 9, w, 3, "1a1c25")
+        box(d, x, y, w, h, 0, 9, w, 1, "6b7285")
+
+    for name, role, x0, x1, px in [("leg_right", "leg_right", 0, 3, 1.5), ("leg_left", "leg_left", -3, 0, -1.5)]:
+        b.part(name, role, parent="body", pivot=(px, 12, 0))
+        b.cube((x0, 0, -1), (x1, 12, 2), "1f2233", {"north": leg_dec, "south": leg_dec, "east": leg_dec, "west": leg_dec})
+    return b.save()
+
+
+def build_catalog(models):
+    models_cat = []
+    for mid, name, desc in models:
+        models_cat.append({
+            "id": mid, "name": name, "description": desc,
+            "spec": f"models/{mid}/model.json", "textures": [f"models/{mid}/tex_0.png"],
+        })
+    return models_cat
+
+
+def main():
+    if os.path.isdir(OUT):
+        shutil.rmtree(OUT)
+    os.makedirs(OUT, exist_ok=True)
+    skins_cat = make_skins()
+    # modele
+    model_defs = [
+        (build_robot(), "Robot bojowy", "Opancerzony robot z antenkami, świecącym rdzeniem i niebieskim wizjerem."),
+        (build_knight(), "Rycerz", "Rycerz w pełnej zbroi z czerwonym pióropuszem, peleryną i tarczą."),
+        (build_dragon(), "Smok", "Skrzydlaty smok z zielonymi łuskami, rogami, ogonem i pazurami."),
+        (build_cat(), "Kot Łasuch", "Puszysty pomarańczowy kot z dzwoneczkiem na obroży i długim ogonem."),
+        (build_astronaut(), "Kosmonauta", "Kombinezon kosmiczny ze złotym wizjerem i plecakiem tlenowym."),
+        (build_ninja(), "Cień", "Szybki ninja w ciemnym stroju z fioletowymi akcentami i kataną na plecach."),
+    ]
+    models_cat = build_catalog(model_defs)
+    with open(os.path.join(OUT, "catalog.json"), "w", encoding="utf-8") as f:
+        json.dump({"skins": skins_cat, "models": models_cat}, f, ensure_ascii=False, indent=2)
+    print(f"Wygenerowano {len(skins_cat)} skorek i {len(models_cat)} modeli do {OUT}")
+
+
+if __name__ == "__main__":
+    main()

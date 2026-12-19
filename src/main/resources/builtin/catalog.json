@@ -1,0 +1,123 @@
+{
+  "skins": [
+    {
+      "id": "straznik",
+      "name": "Straznik",
+      "description": "Królewski gwardzista w stalowej zbroi ze złotymi zdobieniami.",
+      "model": "CLASSIC",
+      "file": "skins/straznik.png"
+    },
+    {
+      "id": "neon",
+      "name": "Neon",
+      "description": "Tajemniczy biegacz w kapturze z neonowym wizjerem.",
+      "model": "CLASSIC",
+      "file": "skins/neon.png"
+    },
+    {
+      "id": "ninja",
+      "name": "Cień Ninja",
+      "description": "Cichy wojownik nocy z czerwonym szalikiem.",
+      "model": "CLASSIC",
+      "file": "skins/ninja.png"
+    },
+    {
+      "id": "czarodziej",
+      "name": "Arcymag",
+      "description": "Potężny czarodziej w gwieździstej szacie i brodatej czapce.",
+      "model": "CLASSIC",
+      "file": "skins/czarodziej.png"
+    },
+    {
+      "id": "pirat",
+      "name": "Kapitan Piratów",
+      "description": "Stary wilk morski w czerwonym płaszczu i pirackim kapeluszu.",
+      "model": "CLASSIC",
+      "file": "skins/pirat.png"
+    },
+    {
+      "id": "robot_skin",
+      "name": "Android",
+      "description": "Biały robot z niebieskim wizjerem i świecącym rdzeniem.",
+      "model": "CLASSIC",
+      "file": "skins/robot_skin.png"
+    },
+    {
+      "id": "krol",
+      "name": "Król",
+      "description": "Władca w purpurowej szacie, gronostajowym płaszczu i złotej koronie.",
+      "model": "CLASSIC",
+      "file": "skins/krol.png"
+    },
+    {
+      "id": "smoczek",
+      "name": "Smok",
+      "description": "Smokolud z zielonymi łuskami, rogami i skrzydłami na plecach.",
+      "model": "CLASSIC",
+      "file": "skins/smoczek.png"
+    },
+    {
+      "id": "astronauta",
+      "name": "Kosmonauta",
+      "description": "Biały kombinezon kosmiczny ze złotym wizjerem i plecakiem tlenowym.",
+      "model": "CLASSIC",
+      "file": "skins/astronauta.png"
+    }
+  ],
+  "models": [
+    {
+      "id": "robot",
+      "name": "Robot bojowy",
+      "description": "Opancerzony robot z antenkami, świecącym rdzeniem i niebieskim wizjerem.",
+      "spec": "models/robot/model.json",
+      "textures": [
+        "models/robot/tex_0.png"
+      ]
+    },
+    {
+      "id": "rycerz",
+      "name": "Rycerz",
+      "description": "Rycerz w pełnej zbroi z czerwonym pióropuszem, peleryną i tarczą.",
+      "spec": "models/rycerz/model.json",
+      "textures": [
+        "models/rycerz/tex_0.png"
+      ]
+    },
+    {
+      "id": "smok",
+      "name": "Smok",
+      "description": "Skrzydlaty smok z zielonymi łuskami, rogami, ogonem i pazurami.",
+      "spec": "models/smok/model.json",
+      "textures": [
+        "models/smok/tex_0.png"
+      ]
+    },
+    {
+      "id": "kot",
+      "name": "Kot Łasuch",
+      "description": "Puszysty pomarańczowy kot z dzwoneczkiem na obroży i długim ogonem.",
+      "spec": "models/kot/model.json",
+      "textures": [
+        "models/kot/tex_0.png"
+      ]
+    },
+    {
+      "id": "astronauta",
+      "name": "Kosmonauta",
+      "description": "Kombinezon kosmiczny ze złotym wizjerem i plecakiem tlenowym.",
+      "spec": "models/astronauta/model.json",
+      "textures": [
+        "models/astronauta/tex_0.png"
+      ]
+    },
+    {
+      "id": "cien",
+      "name": "Cień",
+      "description": "Szybki ninja w ciemnym stroju z fioletowymi akcentami i kataną na plecach.",
+      "spec": "models/cien/model.json",
+      "textures": [
+        "models/cien/tex_0.png"
+      ]
+    }
+  ]
+}

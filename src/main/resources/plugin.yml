@@ -1,0 +1,24 @@
+name: McModels
+version: '${version}'
+main: pl.mcmodels.McModelsPlugin
+api-version: '26.4'
+authors: [McModels]
+description: Modele i skiny postaci - wybierz gotowy model lub wgraj wlasny.
+commands:
+  models:
+    description: Otwiera menu modeli postaci
+    usage: /models
+    aliases: [model, modele, mcmodels, mm]
+permissions:
+  mcmodels.use:
+    description: Dostep do menu /models
+    default: true
+  mcmodels.upload:
+    description: Wgrywanie wlasnych modeli i skinow
+    default: true
+  mcmodels.reload:
+    description: Przeladowanie konfiguracji
+    default: op
+  mcmodels.admin:
+    description: Zarzadzanie modelami (usuwanie cudzych)
+    default: op

@@ -1,0 +1,44 @@
+# McModels - konfiguracja
+# Serwer HTTP serwuje skiny, paczke zasobow oraz strone wgrywania modeli.
+
+web:
+  # Adres nasluchiwania (0.0.0.0 = wszystkie interfejsy).
+  host: "0.0.0.0"
+  port: 8123
+  # Adres, pod ktorym gracze maja otwierac strone wgrywania i pobierac paczke.
+  # Zostaw puste, aby wykryc automatycznie adres LAN (albo 127.0.0.1).
+  # Przy grze przez internet ustaw publiczny adres, np. https://modele.twoj-serwer.pl
+  public-url: ""
+  # Maksymalny rozmiar przesyłanego pliku w MB.
+  max-upload-mb: 12
+
+uploads:
+  # Maksymalna liczba wlasnych modeli 3D gracza.
+  max-models-per-player: 8
+  # Maksymalna liczba wlasnych skinow gracza.
+  max-skins-per-player: 12
+  # Czas waznosci linku do wgrywania (minuty).
+  token-minutes: 30
+
+player-model:
+  # Skala modeli 3D w grze (1.0 = domyslna, model ma ~1.8 bloku wzrostu).
+  scale: 1.0
+  # Zasieg widocznosci modeli 3D (w blokach).
+  view-range: 2.0
+  # Wysylaj paczke zasobow automatycznie po wejsciu gracza.
+  send-pack-on-join: true
+  # Wymuszaj paczke zasobow (gracz nie moze odmowic).
+  force-resource-pack: false
+  # Odleglosc (w blokach), z jakiej inni gracze widza model i dostaja jego aktualizacje.
+  # Dalej model jest ukrywany, co ogranicza liczbe pakietow przy wielu graczach z modelami.
+  update-range: 64
+  # Nick nad glowa modelu (dla graczy, ktorzy widza model 3D). Uwzglednia druzyny i kucanie.
+  nametags: true
+  # Przedmioty trzymane w dloniach modelu (widoczne dla innych graczy).
+  held-items: true
+  # Lekkie kolysanie rak w spoczynku (jak u gracza w grze). Domyslnie wylaczone: stojacy model nie wysyla
+  # wtedy zadnych aktualizacji encji. Wlaczone = bardziej "zywy" wyglad, ok. 40 aktualizacji/s na model i widza.
+  idle-sway: false
+
+messages:
+  prefix: "<gradient:#7c5cff:#2ad4ff><bold>McModels</bold></gradient> <dark_gray>•</dark_gray> "
