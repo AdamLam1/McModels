@@ -34,7 +34,7 @@ layout(location = 5) out vec2 texCoord0;
 #ifdef GLINT
 layout(location = 6) out vec2 texCoordGlint;
 #endif
-// McModels: 1.0 dla wlasnej kopii modelu gracza (zabarwienie 1, 255, 3), 0.0 dla pozostalych.
+// McModels: 1.0 dla wlasnej kopii modelu gracza (zabarwienie 254, 255, 253), 0.0 dla pozostalych.
 layout(location = 7) flat out float mcOwnCopy;
 // McModels: odleglosc wierzcholka od kamery (w przestrzeni widoku).
 layout(location = 8) out float mcCamDist;
@@ -44,11 +44,12 @@ void main() {
     mcOwnCopy = 0.0;
     mcCamDist = 0.0;
 
-    // McModels: wlasna kopia modelu gracza ma stale zabarwienie rgb(1, 255, 3).
+    // McModels: wlasna kopia modelu gracza ma stale zabarwienie rgb(254, 255, 253) (prawie biale -
+    // shadery typu Iris pomijaja ten plik i wtedy kopia nie wyglada na zabarwiona).
     // W pierwszej osobie kamera znajduje sie tuz przy modelu - shader ja ukrywa,
     // a w trzeciej osobie (F5) kamera jest kilka blokow dalej i model jest widoczny.
     ivec3 code = ivec3(round(Color.rgb * 255.0));
-    if (code.r == 1 && code.g == 255 && code.b == 3) {
+    if (code.r == 254 && code.g == 255 && code.b == 253) {
         vec3 viewPos = (ModelViewMat * vec4(Position, 1.0)).xyz;
         mcOwnCopy = 1.0;
         mcCamDist = length(viewPos);

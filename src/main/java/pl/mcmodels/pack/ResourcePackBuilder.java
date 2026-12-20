@@ -197,9 +197,10 @@ public final class ResourcePackBuilder {
     }
 
     /** Zabarwienie (ARGB) kopii modelu widocznej tylko dla wlasciciela; rozpoznawane przez shader item.vsh. */
-    public static final int OWN_COPY_TINT = 0xFF01FF03;
+    // prawie biale, aby z shaderami (Iris), ktore pomijaja item.vsh, kopia nie byla zabarwiona
+    public static final int OWN_COPY_TINT = 0xFFFEFFFD;
 
-    /** Definicja przedmiotu z trybem "constant" - kolor wierzcholkow rgb(1, 255, 3) dla wlasnej kopii. */
+    /** Definicja przedmiotu z trybem "constant" - kolor wierzcholkow rgb(254, 255, 253) dla wlasnej kopii. */
     public static String tintedItemDefinition(String model) {
         JsonObject root = new JsonObject();
         JsonObject m = new JsonObject();

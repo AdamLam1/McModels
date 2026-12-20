@@ -51,6 +51,10 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 
 Wbudowane modele 3D i skórki dostępne od razu po instalacji:
 
+> Zrzuty ekranu zrobione z paczką zasobów [Faithful 64x](https://faithfulpack.net/) i shaderami
+> [Complementary Reimagined](https://www.complementary.dev/) (Iris + Sodium). Plugin nie wymaga żadnych modów —
+> modele działają tak samo na zwykłym kliencie, z shaderami i z dowolną paczką tekstur.
+
 | Model | Detale i animacje |
 |---|---|
 | **Rycerz** | zbroja płytowa ze złotymi lamówkami, kolczuga, przyłbica, tabard z herbem, falująca peleryna i pióropusz |
@@ -245,4 +249,5 @@ Gotowy plik: `build/libs/McModels.jar`.
 
 - Gracz musi przyjąć paczkę zasobów, żeby widzieć modele 3D.
 - W widoku F5 właściciela przedmiot w dłoni rysuje jego własna gra; plugin dopasowuje do niego rękę modelu (patrz [Przedmiot w dłoni](#przedmiot-w-dłoni)).
+- Z shaderami (Iris, OptiFine) gra nie używa shadera z paczki pluginu, który chowa własny model gracza w widoku pierwszoosobowym. Model działa normalnie dla innych graczy i w F5, ale w pierwszej osobie kamera może zahaczać o wnętrze głowy modelu.
 - Plugin korzysta z części wewnętrznego kodu serwera (przez refleksję) do ukrywania własnego ciała gracza i wykrywania zamachu po stronie serwera. Jeśli przyszła wersja Paper to zmieni, plugin zapisze ostrzeżenie w logu i będzie działał dalej bez tych funkcji.
