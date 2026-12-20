@@ -60,7 +60,7 @@ Wbudowane modele 3D i skórki dostępne od razu po instalacji:
 | **Rycerz** | zbroja płytowa ze złotymi lamówkami, kolczuga, przyłbica, tabard z herbem, falująca peleryna i pióropusz |
 | **Smok** | rogi, kryza, kolce na grzbiecie, otwierana szczęka, świecące oczy, dwuczłonowe skrzydła z błoną i czteroczłonowy ogon |
 | **Robot bojowy** | zaokrąglony pancerz, świecący rdzeń i wizjer z ruchomym skanerem, antena, blaster w lewej ręce, płomienie z plecaka przy lataniu |
-| **Kot Łasuch** | pręgi, pyszczek z wąsami, ruchome uszy, dzwoneczek na obroży, świecące oczy, ogon z czterech członów |
+| **Kot Łasuch** | pręgi, pyszczek z wąsami, ruchome uszy, dzwoneczek na obroży, świecące oczy z pionowymi źrenicami i mruganiem, ogon z czterech członów |
 | **Kosmonauta** | hełm ze złotym wizjerem, panel z przyciskami, butle tlenowe, świecące lampki i migająca antenka |
 | **Cień** | ninja z kataną na plecach, powiewającą opaską, naramiennikiem, sakiewką z shurikenem i świecącymi oczami |
 

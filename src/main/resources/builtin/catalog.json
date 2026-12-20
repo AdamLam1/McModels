@@ -95,7 +95,7 @@
     {
       "id": "kot",
       "name": "Kot Łasuch",
-      "description": "Pręgowany kot z wąsami, ruchomymi uszami, dzwoneczkiem, świecącymi oczami i machającym ogonem.",
+      "description": "Pręgowany kot z wąsami, ruchomymi uszami, dzwoneczkiem, świecącymi, mrugającymi oczami i machającym ogonem.",
       "spec": "models/kot/model.json",
       "textures": [
         "models/kot/tex_0.png"

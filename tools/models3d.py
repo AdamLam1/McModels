@@ -558,17 +558,25 @@ def build_cat(out):
         m.box(*X(sx, (2.6, 25.8, -2.35), (3.6, 27.2, -2.2)), cream)
     sym(ear)
 
-    m.part("oczy_glow", "static", "head", (0, 22, -4.6), glow=True)
+    # oczy z osobnych kostek (przy 1 tekselu na jednostke malowana zrenica znikala): oczodol, teczowka, zrenica, blysk
+    sym(lambda sx, s: m.box(*X(sx, (1.2, 20.6, -4.6), (4.2, 24.2, -4.5)), solid("4a2408", bevel=False)))
+    m.part("oczy_glow", "static", "head", (0, 22.4, -4.7), glow=True)
 
-    def cat_eye(sx):
-        def f(F):
-            F.rect(0, 0, F.w, F.h, C("57d46a"))
-            F.rect(0, F.h - 1, F.w, 1, C("2e9e45"))
-            F.wrect(-0.5 if sx > 0 else -0.5, 20.6, 0.5, 23.4, C("101010")) if False else None
-            F.where(lambda p: abs(p[0] - 2.5 * sx) < 0.5, C("101010"))
-            F.px(0 if sx > 0 else 0, 0, C("ffffff"))
-        return f
-    sym(lambda sx, s: m.box(*X(sx, (1.4, 20.6, -4.75), (3.6, 23.4, -4.45)), solid("57d46a", bevel=False), {"north": cat_eye(sx)}))
+    def iris(F):
+        F.rect(0, 0, F.w, F.h, C("62dc6e"))
+        F.rect(0, 0, F.w, 1, C("a8f59a"))
+        F.rect(0, F.h - 1, F.w, 1, C("2f9a48"))
+
+    def eye(sx, side):
+        m.box(*X(sx, (1.5, 20.9, -4.75), (3.9, 23.9, -4.6)), solid("62dc6e", bevel=False), {"north": iris})
+        m.box(*X(sx, (2.4, 21.1, -4.9), (3.1, 23.7, -4.75)), solid("0d0d0d", bevel=False))
+        m.box(*X(sx, (3.15, 22.9, -4.88), (3.65, 23.5, -4.75)), solid("ffffff", bevel=False))
+    sym(eye)
+    # powieki: w spoczynku zwiniete do gornej krawedzi oka (skala 0.01 w petli "ogon"), przy mrugnieciu zjezdzaja w dol
+    m.part("powieki", "static", "head", (0, 24.2, -4.8))
+    lid = Mat(pal("f2a246", "ec9638"), seed=47, bevel=False)
+    sym(lambda sx, s: m.box(*X(sx, (1.15, 20.55, -5.0), (4.25, 24.2, -4.5)), lid,
+                            {"north": lambda F: F.rect(0, F.h - 1, F.w, 1, C("4a2408"))}))
 
     # --- rece i nogi
     def toes(F):
@@ -607,6 +615,7 @@ def build_cat(out):
         "ogon2": {"rotation": [(0, ["math.sin(query.life_time * 60) * 4", "math.sin(query.life_time * 120 - 45) * 12", 0])]},
         "ogon3": {"rotation": [(0, [0, "math.sin(query.life_time * 120 - 90) * 14", 0])]},
         "ogon4": {"rotation": [(0, [0, "math.sin(query.life_time * 120 - 135) * 16", 0])]},
+        "powieki": {"scale": keys((0, [1, 0.01, 1]), (2.35, [1, 0.01, 1]), (2.45, [1, 1, 1]), (2.55, [1, 1, 1]), (2.65, [1, 0.01, 1]), (3.0, [1, 0.01, 1]))},
     })
     m.anim("animation.kot.walk", WALK, {
         "dzwonek": {"rotation": [(0, ["math.sin(query.anim_time * 654.5) * 22", 0, "math.cos(query.anim_time * 654.5) * 10"])]},
@@ -1457,7 +1466,7 @@ MODELS = [
     (build_robot, "Robot bojowy", "Opancerzony robot z ruchomym skanerem w wizjerze, świecącym rdzeniem i plecakiem odrzutowym."),
     (build_knight, "Rycerz", "Rycerz w płytowej zbroi z przyłbicą, falującą peleryną, tabardem z herbem i pióropuszem."),
     (build_dragon, "Smok", "Smok z rogami, otwieraną paszczą, świecącymi oczami, składanymi skrzydłami i ogonem z kolcami."),
-    (build_cat, "Kot Łasuch", "Pręgowany kot z wąsami, ruchomymi uszami, dzwoneczkiem, świecącymi oczami i machającym ogonem."),
+    (build_cat, "Kot Łasuch", "Pręgowany kot z wąsami, ruchomymi uszami, dzwoneczkiem, świecącymi, mrugającymi oczami i machającym ogonem."),
     (build_astronaut, "Kosmonauta", "Kombinezon kosmiczny ze złotym wizjerem, panelem sterowania, butlami tlenowymi i migającą antenką."),
     (build_ninja, "Cień", "Ninja z kataną na plecach, powiewającą opaską, owijkami, naramiennikiem i świecącymi oczami."),
     (build_creeper, "Creeper", "Creeper z wgłębioną twarzą i palcami u nóżek. Przy ataku nadyma się, drży i sypie iskrami."),
