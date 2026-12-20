@@ -117,11 +117,8 @@ public final class PlayerDisplayManager {
         final float[] handR, handL;
         /** 1 = czesc prawej reki (z potomkami), 2 = lewej, 0 = inna. */
         final int[] armSide;
-        /**
-         * Przesuniecie reki w kopii wlasciciela: od punktu chwytu modelu do miejsca, w ktorym klient
-         * rysuje trzymany przedmiot (dlon gracza z gry). null = punkty sie pokrywaja.
-         */
-        final float[] ownShiftR, ownShiftL;
+        /** Punkt chwytu przedmiotu w ukladzie modelu (grupa item_* albo koniec reki); null = brak reki. */
+        final float[] gripR, gripL;
         final List<AnimEntry> anims = new ArrayList<>();
         /** [rodzaj animacji][rola 0..5] - kodowa animacja tego rodzaju jest zastapiona animacja z Blockbench. */
         final boolean[][] suppress = new boolean[ModelAnimation.Kind.values().length][6];
@@ -198,8 +195,8 @@ public final class PlayerDisplayManager {
                     if (r == HEAD || r == BODY || r == LEG_R || r == LEG_L) break;
                 }
             }
-            ownShiftR = ownShift(armR, itemR >= 0 ? pivot[itemR] : handR, 1f);
-            ownShiftL = ownShift(armL, itemL >= 0 ? pivot[itemL] : handL, -1f);
+            gripR = armR < 0 ? null : (itemR >= 0 ? pivot[itemR] : handR);
+            gripL = armL < 0 ? null : (itemL >= 0 ? pivot[itemL] : handL);
             // animacje z Blockbench
             for (ModelAnimation a : spec.animations) {
                 ModelAnimation.Kind kind = a.kind();
@@ -232,12 +229,6 @@ public final class PlayerDisplayManager {
                 if (parent[i] < 0 && !spec.parts.get(i).cubes.isEmpty()) return i;
             }
             return first;
-        }
-
-        private float[] ownShift(int arm, float[] grip, float side) {
-            if (arm < 0 || grip == null) return null;
-            float[] d = {side * 6f * h - grip[0], 12f * h - grip[1], -2f * h - grip[2]};
-            return d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < 0.25f * h * h ? null : d;
         }
 
         /** Domyslny punkt chwytu: dolny koniec reki, przy przedniej scianie (jak w modelu gracza). */
@@ -1227,10 +1218,10 @@ public final class PlayerDisplayManager {
             Matrix4f rb = new Matrix4f(root);
             if (cBody != null) rb.mul(cBody);
             ItemStack rs = rightMain ? mainStack : offStack, ls = rightMain ? offStack : mainStack;
-            if (rig.ownShiftR != null && rs != null && !rs.getType().isAir())
-                ownR = rb.transformDirection(new Vector3f(rig.ownShiftR[0], rig.ownShiftR[1], rig.ownShiftR[2])).mul(k);
-            if (rig.ownShiftL != null && ls != null && !ls.getType().isAir())
-                ownL = rb.transformDirection(new Vector3f(rig.ownShiftL[0], rig.ownShiftL[1], rig.ownShiftL[2])).mul(k);
+            // dlon postaci z gry (6, 12, -2 px przy skali 0.9375) przeliczona na piksele tego modelu
+            float vf = VANILLA_SCALE / scalePx;
+            if (rs != null && !rs.getType().isAir()) ownR = ownShift(rig.gripR, 1f, vf, rb, k);
+            if (ls != null && !ls.getType().isAir()) ownL = ownShift(rig.gripL, -1f, vf, rb, k);
         }
         for (PartState ps : am.parts) {
             int i = ps.partIndex;
@@ -1515,6 +1506,17 @@ public final class PlayerDisplayManager {
 
     /** Liczba graczy, do ktorych trafia biezaca zmiana (do licznika pakietow). */
     private static int currentRecipients = 1;
+
+    /** Skala modelu gracza w grze (PlayerRenderer): 1 piksel postaci = 0.9375/16 bloku. */
+    private static final float VANILLA_SCALE = 0.9375f;
+
+    /** Przesuniecie reki w kopii wlasciciela: od punktu chwytu modelu do dloni, przy ktorej klient rysuje przedmiot. */
+    private static Vector3f ownShift(float[] grip, float side, float vf, Matrix4f rb, float k) {
+        if (grip == null) return null;
+        float dx = side * 6f * vf - grip[0], dy = 12f * vf - grip[1], dz = -2f * vf - grip[2];
+        if (dx * dx + dy * dy + dz * dz < 0.25f * vf * vf) return null;
+        return rb.transformDirection(new Vector3f(dx, dy, dz)).mul(k);
+    }
 
     /** Zmiana macierzy ponizej tego progu jest "powolna" i moze poczekac na slowTick. */
     private static final float SLOW_EPS = 0.015f;

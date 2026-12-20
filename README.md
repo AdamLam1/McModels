@@ -39,6 +39,7 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 - 👊 **Zamach ręki** przy uderzeniu, kopaniu, stawianiu bloku i użyciu przedmiotu.
 - 🧘 **Pozy jak u gracza**: kucanie, pływanie, lot na elytrze, siedzenie w pojeździe, sen w łóżku, łuk, kusza, jedzenie i picie, tarcza, trójząb, luneta, róg.
 - 🏷️ **Nick nad głową** z kolorem i prefiksem drużyny, przygaszony przy kucaniu, z obsługą ukrytych nicków i niewidzialności.
+- 🐲 **13 wbudowanych modeli 3D**, w tym 7 mobów (creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan) z animacjami.
 - 🎬 **Animacje z Blockbench** (`idle`, `walk`, `sneak`, `attack`, `swim`, `fly`, `sit` i dowolne zapętlone, np. ogon czy skrzydła), z wyrażeniami Molang.
 - 🌐 **Panel WWW** do wgrywania skórek i modeli prosto z przeglądarki, z jednorazowym linkiem z gry.
 - 📦 **Paczka zasobów generowana automatycznie** i wysyłana graczom przez wbudowany serwer HTTP.
@@ -50,6 +51,28 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 Wbudowane modele 3D i skórki dostępne od razu po instalacji:
 
 <img src="docs/images/gallery.png" alt="Galeria wbudowanych modeli i skórek" width="100%">
+
+### Moby
+
+Siedem modeli inspirowanych mobami z Minecrafta, z własnymi teksturami pixel-art i animacjami
+(spoczynek, chód, atak, kucanie i zapętlone ruchy):
+
+<img src="docs/images/mobs.png" alt="Modele mobów: creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan" width="100%">
+
+<img src="docs/images/mob_anims.png" alt="Animacje mobów w grze" width="100%">
+
+| Model | Animacje |
+|---|---|
+| **Creeper** | cztery nogi chodzą na krzyż, głowa się rozgląda, przy ataku nadyma się jak przed wybuchem |
+| **Zombie** | ręce zawsze wyciągnięte przed siebie, chwiejny chód, przy ataku pchnięcie rękami |
+| **Szkielet** | ażurowe żebra i cienkie kości, czujnie rozgląda się na boki, dobrze wygląda z łukiem |
+| **Enderman** | wysoki i smukły, długie płynne kroki, przy ataku drży i unosi ręce |
+| **Żelazny golem** | porośnięty pnączami, ciężki kołyszący krok, cios obiema rękami z góry |
+| **Blaze** | unosi się w powietrzu, trzy pierścienie prętów wirują w różne strony |
+| **Bałwan** | bez nóg — kiwa się i podskakuje przy chodzeniu, patykowate ręce trzymają przedmioty |
+
+Modele są generowane skryptem [`tools/generate_assets.py`](tools/generate_assets.py), a ich pliki
+`model.json` (w `src/main/resources/builtin/models/`) są też gotowym przykładem animacji z keyframe'ami i Molangiem.
 
 Menu `/models` w grze i panel do wgrywania własnych plików:
 

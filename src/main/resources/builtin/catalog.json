@@ -118,6 +118,69 @@
       "textures": [
         "models/cien/tex_0.png"
       ]
+    },
+    {
+      "id": "creeper",
+      "name": "Creeper",
+      "description": "Syczący zielony wybuchowiec na czterech nóżkach. Przy ataku nadyma się jak przed wybuchem.",
+      "spec": "models/creeper/model.json",
+      "textures": [
+        "models/creeper/tex_0.png"
+      ]
+    },
+    {
+      "id": "zombie",
+      "name": "Zombie",
+      "description": "Ożywieniec w podartej koszuli. Chodzi chwiejnym krokiem z wyciągniętymi rękami.",
+      "spec": "models/zombie/model.json",
+      "textures": [
+        "models/zombie/tex_0.png"
+      ]
+    },
+    {
+      "id": "szkielet",
+      "name": "Szkielet",
+      "description": "Kościotrup z ażurowymi żebrami i cienkimi kośćmi. Czujnie się rozgląda, świetny z łukiem.",
+      "spec": "models/szkielet/model.json",
+      "textures": [
+        "models/szkielet/tex_0.png"
+      ]
+    },
+    {
+      "id": "enderman",
+      "name": "Enderman",
+      "description": "Wysoka, smukła postać o fioletowych oczach. Przy ataku drży i unosi długie ręce.",
+      "spec": "models/enderman/model.json",
+      "textures": [
+        "models/enderman/tex_0.png"
+      ]
+    },
+    {
+      "id": "golem",
+      "name": "Żelazny golem",
+      "description": "Potężny obrońca wioski porośnięty pnączami. Ciężki krok i uderzenie obiema rękami.",
+      "spec": "models/golem/model.json",
+      "textures": [
+        "models/golem/tex_0.png"
+      ]
+    },
+    {
+      "id": "blaze",
+      "name": "Blaze",
+      "description": "Płomienna głowa unosząca się nad trzema wirującymi pierścieniami żarzących się prętów.",
+      "spec": "models/blaze/model.json",
+      "textures": [
+        "models/blaze/tex_0.png"
+      ]
+    },
+    {
+      "id": "balwan",
+      "name": "Bałwan",
+      "description": "Śnieżny golem w dyniowej głowie z patykowatymi rękami. Kiwa się i podskakuje przy chodzeniu.",
+      "spec": "models/balwan/model.json",
+      "textures": [
+        "models/balwan/tex_0.png"
+      ]
     }
   ]
 }
