@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import pl.mcmodels.catalog.CatalogModel;
 import pl.mcmodels.catalog.ModelSpec;
+import pl.mcmodels.menu.GuiTitle;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -147,6 +148,7 @@ public final class ResourcePackBuilder {
             // shader przedmiotu: ukrywa wlasna kopie modelu w pierwszej osobie (patrz item.vsh)
             put(zip, "assets/minecraft/shaders/core/item.vsh", loadResource("/pack/item.vsh"));
             put(zip, "assets/minecraft/shaders/core/item.fsh", loadResource("/pack/item.fsh"));
+            addGui(zip);
 
             for (CatalogModel model : sorted) {
                 ModelSpec spec = model.spec;
@@ -185,6 +187,82 @@ public final class ResourcePackBuilder {
         } catch (Exception e) {
             throw new RuntimeException("Nie udalo sie zbudowac paczki zasobow", e);
         }
+    }
+
+    // ------------------------------------------------------------ wlasne GUI menu (patrz GuiTitle)
+
+    /** Klucz niewidzialnego przedmiotu (przycisk namalowany na tle GUI). */
+    public static final String GUI_BLANK_MODEL = "gui_blank";
+    /** Styl dymka podpowiedzi przedmiotow w menu. */
+    public static final String TOOLTIP_STYLE = "menu";
+
+    private static void addGui(ZipOutputStream zip) throws IOException {
+        // tekstury glifow
+        java.util.Set<String> textures = new java.util.TreeSet<>();
+        for (GuiTitle.Glyph g : GuiTitle.GLYPHS) textures.add(g.texture());
+        for (String t : textures) {
+            put(zip, "assets/" + NS + "/textures/font/gui/" + t + ".png", loadResource("/pack/gui/" + t + ".png"));
+        }
+        // czcionka GUI: odstepy + glify tla i nakladek
+        JsonObject font = new JsonObject();
+        JsonArray providers = new JsonArray();
+        JsonObject space = new JsonObject();
+        space.addProperty("type", "space");
+        JsonObject adv = new JsonObject();
+        GuiTitle.spaceAdvances().entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .forEach(e -> adv.addProperty(e.getKey(), e.getValue()));
+        space.add("advances", adv);
+        providers.add(space);
+        for (GuiTitle.Glyph g : GuiTitle.GLYPHS) {
+            JsonObject b = new JsonObject();
+            b.addProperty("type", "bitmap");
+            b.addProperty("file", NS + ":font/gui/" + g.texture() + ".png");
+            b.addProperty("ascent", g.ascent());
+            b.addProperty("height", g.height());
+            JsonArray chars = new JsonArray();
+            chars.add(String.valueOf(g.ch()));
+            b.add("chars", chars);
+            providers.add(b);
+        }
+        font.add("providers", providers);
+        put(zip, "assets/" + NS + "/font/gui.json", font.toString().getBytes(StandardCharsets.UTF_8));
+        // kopie czcionki domyslnej przesuniete w dol (tekst w dowolnym wierszu okna)
+        JsonObject def = GuiTitle.fontData();
+        for (int y : GuiTitle.TEXT_ROWS) {
+            int shift = y - 6;
+            JsonObject f = new JsonObject();
+            JsonArray pr = new JsonArray();
+            JsonObject ref = new JsonObject();
+            ref.addProperty("type", "reference");
+            ref.addProperty("id", "minecraft:include/space");
+            pr.add(ref);
+            for (var el : def.getAsJsonArray("providers")) {
+                JsonObject src = el.getAsJsonObject();
+                JsonObject b = new JsonObject();
+                b.addProperty("type", "bitmap");
+                b.addProperty("file", src.get("file").getAsString());
+                b.addProperty("height", src.get("height").getAsInt());
+                b.addProperty("ascent", src.get("ascent").getAsInt() - shift);
+                b.add("chars", src.get("chars"));
+                pr.add(b);
+            }
+            f.add("providers", pr);
+            put(zip, "assets/" + NS + "/font/t" + y + ".json", f.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        // dymek podpowiedzi (9-slice jak waniliowy)
+        String tip = "assets/" + NS + "/textures/gui/sprites/tooltip/" + TOOLTIP_STYLE;
+        put(zip, tip + "_background.png", loadResource("/pack/gui/tooltip/menu_background.png"));
+        put(zip, tip + "_background.png.mcmeta", nineSlice(9, false).getBytes(StandardCharsets.UTF_8));
+        put(zip, tip + "_frame.png", loadResource("/pack/gui/tooltip/menu_frame.png"));
+        put(zip, tip + "_frame.png.mcmeta", nineSlice(10, true).getBytes(StandardCharsets.UTF_8));
+        // niewidzialny przedmiot
+        put(zip, "assets/" + NS + "/items/" + GUI_BLANK_MODEL + ".json",
+                "{\"model\":{\"type\":\"minecraft:empty\"}}".getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String nineSlice(int border, boolean stretchInner) {
+        return "{\"gui\":{\"scaling\":{\"type\":\"nine_slice\",\"width\":100,\"height\":100,\"border\":" + border
+                + (stretchInner ? ",\"stretch_inner\":true" : "") + "}}}";
     }
 
     public static String itemDefinition(String model) {

@@ -42,6 +42,7 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 - 🐲 **13 szczegółowych modeli 3D** (do 100 kostek każdy, cieniowane tekstury pixel-art), w tym 7 mobów (creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan), z animacjami i ruchomymi detalami: peleryny, ogony, szczęki, skrzydła.
 - ✨ **Świecące części**: oczy, wizjery i płomienie mają pełną jasność także w nocy.
 - 🎬 **Animacje z Blockbench** (`idle`, `walk`, `sneak`, `attack`, `swim`, `fly`, `sit` i dowolne zapętlone, np. ogon czy skrzydła), z wyrażeniami Molang.
+- 🖼️ **Własne GUI menu** z paczki zasobów, jak na dużych serwerach: własne tło okna, karty, przyciski z ikonami, napisy w dowolnym miejscu, ramka zaznaczenia i własny styl dymków podpowiedzi. Gracze bez paczki widzą klasyczne menu ze skrzyni.
 - 🌐 **Panel WWW** do wgrywania skórek i modeli prosto z przeglądarki, z jednorazowym linkiem z gry.
 - 📦 **Paczka zasobów generowana automatycznie** i wysyłana graczom przez wbudowany serwer HTTP.
 - 📁 **Folder `import/`** na modele i skórki serwerowe dostępne dla wszystkich graczy.
@@ -93,10 +94,16 @@ Menu `/models` w grze i panel do wgrywania własnych plików:
 
 <table>
 <tr>
-<td align="center" width="38%"><img src="docs/images/menu.png" alt="Menu /models" width="100%"><br><sub>Menu wyboru wyglądu w grze</sub></td>
+<td align="center" width="58%"><img src="docs/images/menu.png" alt="Własne GUI menu /models" width="100%"><br><sub>Własne GUI menu: wybór wyglądu i lista modeli z podpowiedzią</sub></td>
 <td align="center"><img src="docs/images/panel.png" alt="Panel WWW do wgrywania" width="100%"><br><sub>Panel WWW (link z komendy <code>/models upload</code>)</sub></td>
 </tr>
 </table>
+
+Menu nie potrzebuje modów. Tło, przyciski i napisy to znaki specjalnej czcionki z paczki zasobów, wpisane w tytuł okna
+skrzyni i przesunięte znakami odstępu (ta sama technika co na serwerach typu Hypixel). Plugin składa tytuł na bieżąco,
+więc ramka wybranego modelu, numer strony i nazwy aktualnego wyglądu zawsze się zgadzają. Gracz bez paczki zasobów
+(albo przy `menu.custom-gui: false`) dostaje klasyczne menu ze skrzyni i szyb z tymi samymi funkcjami.
+Tekstury GUI generuje [`tools/gui_assets.py`](tools/gui_assets.py).
 
 ## Jak to wygląda w grze
 
@@ -181,6 +188,7 @@ Najważniejsze opcje `plugins/McModels/config.yml` (brakujące klucze dopisują 
 | `player-model.nametags` | `true` | Nick nad głową modelu |
 | `player-model.held-items` | `true` | Przedmioty w dłoniach modelu |
 | `player-model.idle-sway` | `false` | Kołysanie rąk w spoczynku (bardziej „żywy” wygląd kosztem ok. 40 aktualizacji/s na stojący model) |
+| `menu.custom-gui` | `true` | Własne GUI menu z paczki zasobów (gracze bez paczki zawsze widzą klasyczne menu) |
 
 ## Własne modele z Blockbench
 

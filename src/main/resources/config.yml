@@ -40,5 +40,10 @@ player-model:
   # wtedy zadnych aktualizacji encji. Wlaczone = bardziej "zywy" wyglad, ok. 40 aktualizacji/s na model i widza.
   idle-sway: false
 
+menu:
+  # Wlasne GUI menu /models (tlo, przyciski i napisy z paczki zasobow, jak na duzych serwerach).
+  # Gracze bez paczki zasobow zawsze widza klasyczne menu ze skrzyni. false = klasyczne menu dla wszystkich.
+  custom-gui: true
+
 messages:
   prefix: "<gradient:#7c5cff:#2ad4ff><bold>McModels</bold></gradient> <dark_gray>•</dark_gray> "

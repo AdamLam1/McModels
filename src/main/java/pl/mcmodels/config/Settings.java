@@ -25,6 +25,9 @@ public final class Settings {
     public boolean heldItems;
     public boolean idleSway;
 
+    /** Wlasne GUI menu /models z paczki zasobow (dla graczy, ktorzy ja wczytali). */
+    public boolean customGui;
+
     public String prefix;
 
     public Settings(McModelsPlugin plugin) {
@@ -52,6 +55,7 @@ public final class Settings {
         nametags = c.getBoolean("player-model.nametags", true);
         heldItems = c.getBoolean("player-model.held-items", true);
         idleSway = c.getBoolean("player-model.idle-sway", false);
+        customGui = c.getBoolean("menu.custom-gui", true);
         prefix = c.getString("messages.prefix", "<gradient:#7c5cff:#2ad4ff><bold>McModels</bold></gradient> <dark_gray>•</dark_gray> ");
     }
 
