@@ -1196,66 +1196,177 @@ def build_golem(out):
 def build_blaze(out):
     import math
     m = Model("blaze", "Blaze", 256, 256)
-    gold = Mat(pal("ffd23a", "ffbf1f", "f7a61b", "ffe27a", "e8901a"), [5, 5, 3, 2, 2], seed=121, grad=(24, 32, -0.2, 0.12), bevel=(0.2, -0.28))
-    gold_d = gold.but(seed=122, grad=(24, 32, -0.4, -0.15))
-    smoke = Mat(pal("4a3b2e", "5b4836", "3a2e24", "6b5340"), seed=123, grad=(10, 24, -0.3, 0.0),
-                fx=lambda p, n, f, c, r: C("ff9a1f") if r < 0.08 else (C("ffcf4a") if r < 0.11 else c))
-    rod = Mat(pal("f6b52a", "ffd34d", "eaa020"), seed=124, fx=lambda p, n, f, c, r: tone(c, -0.3) if int(p[1]) % 3 == 0 else c,
-              bevel=(0.2, -0.25))
-    hot = solid("fff1a0", bevel=False)
 
+    def hotspots(p, n, f, c, r):
+        if r < 0.05:
+            return mix(c, C("ffe27a"), 0.5)
+        if r < 0.12:
+            return mix(c, C("b8500c"), 0.45)
+        return c
+    gold = Mat(pal("f2b322", "e89b16", "d98412", "f7c640", "c46e0e", "ffd65a"), [6, 5, 4, 3, 2, 1], seed=121,
+               grad=(23, 33, -0.38, 0.06), bevel=(0.2, -0.34), fx=hotspots)
+    gold_d = Mat(pal("b85a0c", "a04a08", "c9661a", "8a3c06"), [4, 3, 2, 1], seed=122, grad=(23, 33, -0.25, 0.05), bevel=(0.2, -0.3))
+    sock = C("2b1205")
+
+    def ember(p, n, f, c, r):
+        if r < 0.07:
+            return C("ff8a1a")
+        if r < 0.1:
+            return C("ffd04a")
+        return c
+    smoke = Mat(pal("3b302a", "4a3d33", "2e2520", "5a4a3e", "251d19"), [5, 4, 3, 2, 1], seed=123, grad=(4, 24, -0.25, 0.08),
+                bevel=(0.12, -0.2), fx=ember)
+
+    def wisp(p, n, f, c, r):
+        return CLEAR if r < 0.16 else ember(p, n, f, c, r)
+    puff = smoke.but(seed=124, fx=wisp, bevel=None)
+    core = Mat(pal("ff8a1a", "f06a12", "ffb02e", "ffd24a"), [4, 3, 2, 1], seed=125, grad=(8, 24, -0.15, 0.15), bevel=False)
+    hot = Mat(pal("ffe27a", "ffd24a", "fff1b0"), [3, 2, 1], seed=126, bevel=False)
+    flame = Mat(pal("ff9a1f", "f07816", "ffc23a", "e8501a"), [4, 3, 2, 1], seed=127, grad=(32, 36, -0.1, 0.35), bevel=False)
+
+    # ---------------------------------------------------------------- tulow: dymny rdzen z zarem w szczelinach
     m.part("body", "body", None, (0, 12, 0))
-    m.box((-1.5, 10, -1.5), (1.5, 24, 1.5), smoke)
-    m.box((-2, 22.5, -2), (2, 24, 2), smoke)
+    for y0, y1, w in ((9, 12, 1.6), (13, 16.6, 1.75), (17.6, 21, 1.75), (21.8, 24, 2.2)):
+        m.box((-w, y0, -w), (w, y1, w), smoke)
+    m.box((-1.1, 6, -1.1), (1.1, 9, 1.1), smoke)
+    m.box((-0.6, 3.4, -0.6), (0.6, 6, 0.6), puff)
+    m.part("rdzen_glow", "static", "body", (0, 16, 0), glow=True)
+    m.box((-1.2, 8.5, -1.2), (1.2, 23.5, 1.2), core)
 
+    # klebki dymu wokol rdzenia (wolno wiruja)
+    m.part("dym", "static", "body", (0, 16, 0))
+    for frm, to in [((1.4, 10, -1.2), (3.2, 12.2, 1)), ((-3.4, 14, -0.6), (-1.5, 16.4, 1.6)), ((-0.8, 18.2, 1.5), (1.6, 20.4, 3.3)),
+                    ((-1.2, 11.4, -3.3), (1, 13.2, -1.5)), ((1.5, 19.2, -2.4), (2.9, 21.4, -0.4)), ((-2.9, 20, -2.2), (-1.6, 22, 0))]:
+        m.box(frm, to, puff)
+
+    # ---------------------------------------------------------------- glowa
     m.part("head", "head", "body", (0, 24, 0), glow=True)
 
     def face(F):
-        F.wrect(-4, 28, 4, 29, C("c8700f"))
-        F.wrect(1, 27, 3, 28, C("3a1704"))
-        F.wrect(-3, 27, -1, 28, C("3a1704"))
-        F.wpx(2, 27, C("ff9a1f"))
-        F.wpx(-2, 27, C("ff9a1f"))
-        F.wrect(-2, 25, 2, 26, C("8a3f07"))
-        F.wrect(-1.5, 25.5, 1.5, 26, C("3a1704"))
-    m.box((-4, 24, -4), (4, 32, 4), gold, {"north": face})
-    m.box((-4.4, 30.4, -4.4), (4.4, 31.4, 4.4), gold_d)
-    m.box((-3, 32, -3), (3, 32.6, 3), solid("ffe9a0", bevel=(0.2, -0.2)))
-    sym(lambda sx, s: m.box(*X(sx, (4, 25, -3), (4.5, 28, 1)), gold_d))
+        F.wrect(1, 28, 3.2, 30, sock)
+        F.wrect(-3.2, 28, -1, 30, sock)
+        F.wrect(-2.6, 25, 2.6, 26.6, sock)
+        F.wrect(-2.2, 25.3, 2.2, 26.2, C("e8501a"))
+        F.wrect(-1.2, 25.5, 1.2, 26, C("ffb02e"))
+        F.wtone(-4, 24, 4, 25, -0.25)
+        F.wtone(-0.5, 27, 0.5, 30, -0.12)
 
-    for name, rad, y0, off in [("pierscien_gorny", 7.5, 15, 0), ("pierscien_srodkowy", 5.5, 8, 45), ("pierscien_dolny", 3.8, 1, 0)]:
-        m.part(name, "static", "body", (0, y0 + 4, 0), glow=True)
-        for k in range(4):
-            a = math.radians(off + 90 * k)
-            ox, oz = math.cos(a) * rad, math.sin(a) * rad
-            m.box((ox - 1, y0, oz - 1), (ox + 1, y0 + 7, oz + 1), rod)
-            m.box((ox - 0.6, y0 + 7, oz - 0.6), (ox + 0.6, y0 + 7.6, oz + 0.6), hot)
+    def back(F):
+        for y in (26, 28.5):
+            F.wrect(-3, y, 3, y + 0.6, C("b0560b"))
+    m.box((-4, 24, -4), (4, 32, 4), gold, {"north": face, "south": back})
+    # brwi zmarszczone ku srodkowi
+    m.box((0.4, 30, -4.5), (3.9, 31, -3.8), gold_d, rot=("z", 22.5, (0.4, 30.5, -4.2)))
+    m.box((-3.9, 30, -4.5), (-0.4, 31, -3.8), gold_d, rot=("z", -22.5, (-0.4, 30.5, -4.2)))
+    # policzki, zuchwa, plyty boczne
+    sym(lambda sx, s: m.box(*X(sx, (3.6, 24.6, -4.4), (4.5, 27.6, -1.6)), gold_d))
+    sym(lambda sx, s: m.box(*X(sx, (4, 27.6, -1.2), (4.6, 30.8, 2.6)), gold_d,
+                            {"sides": lambda F: F.wrect(-5, 29, 5, 29.6, C("ffe680"))}))
+    m.box((-3, 23.2, -4.3), (3, 24.4, -0.6), gold_d)
+    # obrecz korony
+    m.box((-4.3, 31.6, -4.3), (4.3, 32.5, 4.3), gold_d,
+          {"sides": lambda F: [F.wrect(a, 31.6, a + 1, 32.5, C("ffe680")) for a in (-3.5, -0.5, 2.5)]})
 
-    for name, n0 in (("ogien_glow", 0), ("ogien2_glow", 1)):
-        m.part(name, "static", "body", (0, 26, 0), glow=True)
-        pts = [(math.cos(math.radians(k * 72 + n0 * 36)) * (3 + (k % 2) * 2.5), 21 + (k * 3 + n0 * 2) % 6,
-                math.sin(math.radians(k * 72 + n0 * 36)) * (3 + (k % 2) * 2.5)) for k in range(5)]
-        sparks(m, pts, colors=("ffcf4a", "ff9a1f", "fff1a0"))
+    m.part("oczy_glow", "static", "head", (0, 29, -4.1), glow=True)
 
-    def rise(off):
-        t = f"math.mod(query.life_time * 4 + {off}, 6)"
-        s = f"1 - {t} / 7"
+    def eye(F):
+        F.rect(0, 0, F.w, F.h, C("ffe24a"))
+        F.rect(F.w // 2 - 1 if F.w > 2 else 0, 0, 1, F.h, C("fffbe0"))
+    sym(lambda sx, s: m.box(*X(sx, (1.3, 28.3, -4.25), (2.9, 29.7, -3.95)), hot, {"north": eye}, bevel=False))
+
+    # plomienie korony
+    m.part("korona_glow", "static", "head", (0, 32.4, 0), glow=True)
+    m.box((-1, 32.4, -1), (1, 35.6, 1), flame)
+    m.box((-0.5, 35.6, -0.5), (0.5, 36.6, 0.5), hot)
+    for sx in (1, -1):
+        for sz in (1, -1):
+            m.box((sx * 2.6 - 0.6, 32.4, sz * 2.6 - 0.6), (sx * 2.6 + 0.6, 34.4, sz * 2.6 + 0.6), flame)
+        m.box((sx * 1.6 - 0.5, 32.4, -3.5), (sx * 1.6 + 0.5, 33.8, -2.5), flame)
+
+    # ---------------------------------------------------------------- pierscienie pretow (kazdy z dwoch polowek)
+    rod = Mat(pal("eaa020", "f2b530", "d68a16", "f7c84a"), [4, 3, 2, 1], seed=128, bevel=(0.22, -0.32))
+    rod_d = gold_d.but(seed=129, grad=None)
+
+    def rods(spots, y0, ln, tilt, ring_seed):
+        rm = rod.but(seed=ring_seed, grad=(y0, y0 + ln, -0.3, 0.18))
+        for ox, oz in spots:
+            if tilt and ox:
+                rot = ("z", -tilt if ox > 0 else tilt, (ox, y0, oz))
+            elif tilt:
+                rot = ("x", tilt if oz > 0 else -tilt, (ox, y0, oz))
+            else:
+                rot = None
+            m.box((ox - 1, y0, oz - 1), (ox + 1, y0 + ln, oz + 1), rm, rot=rot)
+            for f in (0.3, 0.68):
+                yy = y0 + ln * f
+                m.box((ox - 1.18, yy, oz - 1.18), (ox + 1.18, yy + 0.7, oz + 1.18), rod_d, rot=rot)
+            m.box((ox - 0.7, y0 + ln, oz - 0.7), (ox + 0.7, y0 + ln + 1.3, oz + 0.7), hot, rot=rot)
+            m.box((ox - 0.55, y0 - 0.7, oz - 0.55), (ox + 0.55, y0, oz + 0.55), core, rot=rot)
+
+    rings = [("gorny", 7.0, 15.0, 8.0, 22.5, 0), ("srodkowy", 5.3, 8.0, 7.5, 0, 45), ("dolny", 3.6, 1.5, 6.5, 0, 0)]
+    for k, (nm, rad, y0, ln, tilt, off) in enumerate(rings):
+        cy = y0 + ln / 2
+        for h, spots in (("a", [(rad, 0), (-rad, 0)]), ("b", [(0, rad), (0, -rad)])):
+            m.part(f"pierscien_{nm}_{h}", "static", "body", (0, cy, 0), rotation=(0, off, 0), glow=True)
+            rods(spots, y0, ln, tilt, 130 + k * 2 + (h == "b"))
+
+    # ---------------------------------------------------------------- iskry ognia i dymu, kula ognia
+    for name, n0, glow in (("ogien_glow", 0, True), ("ogien2_glow", 1, True), ("ogien3_glow", 2, True), ("dym_czastki", 3, False)):
+        m.part(name, "static", "body", (0, 20, 0), glow=glow)
+        pts = []
+        for k in range(5):
+            a = math.radians(k * 72 + n0 * 29)
+            rr = 2.5 + ((k + n0) % 3) * 2.2
+            pts.append((math.cos(a) * rr, 14 + (k * 5 + n0 * 3) % 11, math.sin(a) * rr))
+        if glow:
+            sparks(m, pts, colors=("ffcf4a", "ff9a1f", "fff1a0"))
+        else:
+            sparks(m, pts, colors=("4a3d33", "5a4a3e", "3b302a"))
+
+    m.part("kula_glow", "static", "head", (0, 27, -7.5), glow=True)
+    fire = Mat(pal("f06a12", "e8501a", "ff9a1f", "c43c0c"), [4, 3, 2, 1], seed=140, bevel=False)
+    m.ball((0, 27, -7.5), 3.6, fire)
+    m.box((-0.9, 26.1, -8.4), (0.9, 27.9, -6.6), hot)
+    for dx, dy in ((1.9, 0.8), (-1.8, -0.6), (0.4, 2.0), (-0.6, -1.9)):
+        m.box((dx - 0.45, 27 + dy - 0.45, -7.95), (dx + 0.45, 27 + dy + 0.45, -7.05), flame)
+
+    # ---------------------------------------------------------------- animacje
+    def rise(off, speed=4.0, top=9):
+        t = f"math.mod(query.life_time * {speed} + {off}, {top})"
+        s = f"1 - {t} / {top + 2}"
         return {"position": [(0, [0, t, 0])], "scale": [(0, [s, s, s])]}
-    m.anim("animation.blaze.wirowanie", 4.0, {
-        "pierscien_gorny": {"rotation": [(0, [0, "query.life_time * 70", 0])]},
-        "pierscien_srodkowy": {"rotation": [(0, [0, "query.life_time * -55", 0])],
-                               "position": [(0, [0, "math.sin(query.life_time * 140) * 0.8", 0])]},
-        "pierscien_dolny": {"rotation": [(0, [0, "query.life_time * 95", 0])],
-                            "position": [(0, [0, "math.sin(query.life_time * 140 + 90) * 0.8", 0])]},
-        "body": {"position": [(0, [0, "1.5 + math.sin(query.life_time * 90) * 1.2", 0])]},
-        "ogien_glow": rise(0),
-        "ogien2_glow": rise(3),
+
+    loop = {
+        "body": {"position": [(0, [0, "2 + math.sin(query.life_time * 90) * 1.2", 0])]},
+        "dym": {"rotation": [(0, [0, "query.life_time * -40", 0])]},
+        "rdzen_glow": {"scale": [(0, ["1 + math.sin(query.life_time * 400) * 0.1", 1, "1 + math.sin(query.life_time * 400) * 0.1"])]},
+        "korona_glow": {"scale": [(0, ["1 - math.sin(query.life_time * 720) * 0.06", "1 + math.sin(query.life_time * 720) * 0.14",
+                                       "1 - math.sin(query.life_time * 720) * 0.06"])]},
+        "ogien_glow": rise(0), "ogien2_glow": rise(3), "ogien3_glow": rise(6), "dym_czastki": rise(1.5, 2.5),
+        "kula_glow": {"scale": [(0, [0.01, 0.01, 0.01])]},
+    }
+    for k, (nm, sp) in enumerate((("gorny", 70), ("srodkowy", -55), ("dolny", 95))):
+        for h, sg in (("a", 1), ("b", -1)):
+            loop[f"pierscien_{nm}_{h}"] = {
+                "rotation": [(0, [0, f"query.life_time * {sp}", 0])],
+                "position": [(0, [0, f"{'' if sg > 0 else '-'}math.sin(query.life_time * 160 + {k * 120}) * 0.9", 0])]}
+    m.anim("animation.blaze.wirowanie", 4.0, loop)
+    m.anim("animation.blaze.idle", 4.0, {
+        "head": {"rotation": keys((0, [0, 0, 0]), (1.3, [2, 8, 3]), (2.7, [-2, -8, -3]), (4.0, [0, 0, 0]))},
     })
-    m.anim("animation.blaze.attack", 0.5, {
-        "pierscien_gorny": {"scale": keys((0, [1, 1, 1]), (0.15, [1.35, 1, 1.35]), (0.5, [1, 1, 1]))},
-        "pierscien_srodkowy": {"scale": keys((0, [1, 1, 1]), (0.2, [1.35, 1, 1.35]), (0.5, [1, 1, 1]))},
-        "head": {"rotation": keys((0, [0, 0, 0]), (0.12, [-14, 0, 0]), (0.5, [0, 0, 0]))},
-    }, loop="once")
+    ring_burst = lambda t0: keys((0, [1, 1, 1]), (t0, [1.32, 1, 1.32]), (0.6, [1, 1, 1]))
+    atk = {
+        "head": {"rotation": keys((0, [0, 0, 0]), (0.1, [-14, 0, 0]), (0.24, [8, 0, 0]), (0.6, [0, 0, 0]))},
+        "oczy_glow": {"scale": keys((0, [1, 1, 1]), (0.1, [1.45, 1.6, 1]), (0.6, [1, 1, 1]))},
+        "korona_glow": {"scale": keys((0, [1, 1, 1]), (0.12, [1.2, 1.6, 1.2]), (0.6, [1, 1, 1]))},
+        "kula_glow": {"scale": [(0, [1, 1, 1], "step"), (0.1, [100, 100, 100], "step"), (0.52, [1, 1, 1], "step")],
+                      "position": [(0, [0, 0, 0]), (0.1, [0, 0, 0]), (0.52, [0, 1, -34])],
+                      "rotation": [(0, ["query.anim_time * 900", 0, "query.anim_time * 600"])]},
+    }
+    for k, nm in enumerate(("gorny", "srodkowy", "dolny")):
+        for h in "ab":
+            atk[f"pierscien_{nm}_{h}"] = {"scale": ring_burst(0.12 + k * 0.04)}
+    m.anim("animation.blaze.attack", 0.6, atk, loop="once")
     return m.save(out)
 
 
@@ -1354,7 +1465,7 @@ MODELS = [
     (build_skeleton, "Szkielet", "Kościotrup z żebrami z osobnych kości, kręgosłupem, klekoczącą żuchwą i kołczanem ze strzałami."),
     (build_enderman, "Enderman", "Smukły enderman ze świecącymi oczami i wirującymi fioletowymi cząstkami. W gniewie otwiera paszczę."),
     (build_golem, "Żelazny golem", "Potężny golem z nitowanym pancerzem, pnączami i liśćmi. Ciężki krok i cios obiema rękami."),
-    (build_blaze, "Blaze", "Świecący blaze z trzema wirującymi pierścieniami prętów i unoszącymi się iskrami ognia."),
+    (build_blaze, "Blaze", "Płonący blaze z gniewnymi oczami, koroną płomieni, dymnym rdzeniem z żarem i trzema pierścieniami prętów. Przy ataku ciska kulą ognia."),
     (build_snowman, "Bałwan", "Bałwan z rzeźbioną dynią, w której pali się światło, szalikiem i patykowatymi rękami."),
 ]
 

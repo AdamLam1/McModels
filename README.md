@@ -82,7 +82,7 @@ Siedem modeli inspirowanych mobami z Minecrafta, z własnymi teksturami pixel-ar
 | **Szkielet** | żebra z osobnych kości, kręgosłup, miednica, kołczan ze strzałami; klekocze żuchwą i rozgląda się na boki |
 | **Enderman** | wysoki, smukły, członowane kończyny z palcami, świecące oczy i wirujące cząstki; w gniewie otwiera paszczę i drży |
 | **Żelazny golem** | nitowany pancerz, pnącza i liście, krzaczaste brwi, nos; ciężki krok i cios obiema rękami z góry |
-| **Blaze** | świecąca głowa i trzy wirujące w różne strony pierścienie prętów, dymny rdzeń z żarem, unoszące się iskry ognia |
+| **Blaze** | gniewna twarz z płonącymi ustami, korona płomieni, dymny rdzeń z żarem w szczelinach, trzy wirujące pierścienie prętów z rozżarzonymi końcami, iskry i dym; przy ataku miota kulą ognia |
 | **Bałwan** | kule śniegu, dynia z rzeźbioną twarzą, w której pali się światło, szalik z frędzlami, patykowate ręce trzymają przedmioty |
 
 Modele są opisane w [`tools/models3d.py`](tools/models3d.py) (narzędzia: [`tools/mm3d.py`](tools/mm3d.py) — materiały z cieniowaniem,

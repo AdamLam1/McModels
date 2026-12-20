@@ -167,7 +167,7 @@
     {
       "id": "blaze",
       "name": "Blaze",
-      "description": "Świecący blaze z trzema wirującymi pierścieniami prętów i unoszącymi się iskrami ognia.",
+      "description": "Płonący blaze z gniewnymi oczami, koroną płomieni, dymnym rdzeniem z żarem i trzema pierścieniami prętów. Przy ataku ciska kulą ognia.",
       "spec": "models/blaze/model.json",
       "textures": [
         "models/blaze/tex_0.png"
