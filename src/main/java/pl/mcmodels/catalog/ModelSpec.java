@@ -44,6 +44,8 @@ public final class ModelSpec {
         public transient String uuid;
         public float[] pivot = {0, 0, 0};
         public float[] rotation = {0, 0, 0}; // rotacja spoczynkowa (stopnie, X/Y/Z)
+        /** Czesc swieci: zawsze pelna jasnosc, niezaleznie od swiatla otoczenia (oczy, lampki, plomienie). */
+        public boolean glow;
         public List<Cube> cubes = new ArrayList<>();
     }
 
@@ -116,6 +118,7 @@ public final class ModelSpec {
             po.addProperty("role", p.role);
             po.add("pivot", floats(p.pivot));
             po.add("rotation", floats(p.rotation));
+            if (p.glow) po.addProperty("glow", true);
             JsonArray cubes = new JsonArray();
             for (Cube c : p.cubes) {
                 JsonObject co = new JsonObject();
@@ -176,6 +179,7 @@ public final class ModelSpec {
                 p.role = str(po, "role", "static");
                 p.pivot = floats(po.getAsJsonArray("pivot"), 3);
                 p.rotation = floats(po.getAsJsonArray("rotation"), 3);
+                p.glow = po.has("glow") && po.get("glow").isJsonPrimitive() && po.get("glow").getAsBoolean();
                 for (JsonElement ce : po.getAsJsonArray("cubes")) {
                     JsonObject co = ce.getAsJsonObject();
                     Cube c = new Cube();

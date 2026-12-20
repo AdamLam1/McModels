@@ -266,6 +266,7 @@ public final class CatalogManager {
                       right_arm / prawa_reka, left_arm / lewa_reka  - rece (chodzenie, zamach,
                                                 naciaganie luku, jedzenie, tarcza...),
                       right_leg / prawa_noga, left_leg / lewa_noga  - nogi (chodzenie, siedzenie),
+                      ...glow / ...swiec...  - grupa swieci (pelna jasnosc w nocy, np. oczy_glow),
                       item_right / przedmiot_prawy  - punkt chwytu przedmiotu w prawej dloni,
                       item_left  / przedmiot_lewy   - punkt chwytu przedmiotu w lewej dloni
                                                 (pusta grupa albo lokator wewnatrz grupy reki;

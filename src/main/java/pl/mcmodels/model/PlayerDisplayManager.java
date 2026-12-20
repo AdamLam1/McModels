@@ -352,14 +352,17 @@ public final class PlayerDisplayManager {
         /** Kopia widoczna tylko dla wlasciciela (zabarwiona; shader ukrywa ja w pierwszej osobie). */
         final ItemDisplay own;
         final int renderIndex;
+        /** Czesc swiecaca - zawsze pelna jasnosc. */
+        final boolean glow;
         /** Przesuniecie geometrii w modelu (px) - kompensowane przy liczeniu pozycji encji. */
         final Vector3f shift;
         /** Ostatnia transformacja wyslana kopii dla innych / kopii wlasciciela (zero = wymus wyslanie). */
         final Matrix4f lastMat = new Matrix4f().zero();
         final Matrix4f lastOwnMat = new Matrix4f().zero();
 
-        PartState(int partIndex, ItemDisplay display, ItemDisplay own, int renderIndex, float[] shift) {
+        PartState(int partIndex, ItemDisplay display, ItemDisplay own, int renderIndex, float[] shift, boolean glow) {
             this.partIndex = partIndex;
+            this.glow = glow;
             this.display = display;
             this.own = own;
             this.renderIndex = renderIndex;
@@ -599,7 +602,12 @@ public final class PlayerDisplayManager {
                     shared.remove();
                     throw e;
                 }
-                am.parts.add(new PartState(rp.partIndex(), shared, own, ri, rp.shift()));
+                boolean glow = model.spec.parts.get(rp.partIndex()).glow;
+                if (glow) {
+                    shared.setBrightness(FULL_BRIGHT);
+                    own.setBrightness(FULL_BRIGHT);
+                }
+                am.parts.add(new PartState(rp.partIndex(), shared, own, ri, rp.shift(), glow));
             }
             am.rightItem = spawnDisplay(world, loc, null);
             am.leftItem = spawnDisplay(world, loc, null);
@@ -1286,6 +1294,8 @@ public final class PlayerDisplayManager {
         currentRecipients = 1;
     }
 
+    private static final Display.Brightness FULL_BRIGHT = new Display.Brightness(15, 15);
+
     private static void updateLight(Player player, ActiveModel am) {
         org.bukkit.block.Block b = player.getEyeLocation().getBlock();
         int block = b.getLightFromBlocks(), sky = b.getLightFromSky();
@@ -1295,6 +1305,7 @@ public final class PlayerDisplayManager {
         am.lastLight = key;
         Display.Brightness br = new Display.Brightness(block, sky);
         for (PartState ps : am.parts) {
+            if (ps.glow) continue;
             if (ps.display != null && ps.display.isValid()) ps.display.setBrightness(br);
             if (ps.own != null && ps.own.isValid()) ps.own.setBrightness(br);
         }

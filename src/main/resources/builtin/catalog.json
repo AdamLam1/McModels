@@ -68,7 +68,7 @@
     {
       "id": "robot",
       "name": "Robot bojowy",
-      "description": "Opancerzony robot z antenkami, świecącym rdzeniem i niebieskim wizjerem.",
+      "description": "Opancerzony robot z ruchomym skanerem w wizjerze, świecącym rdzeniem i plecakiem odrzutowym.",
       "spec": "models/robot/model.json",
       "textures": [
         "models/robot/tex_0.png"
@@ -77,7 +77,7 @@
     {
       "id": "rycerz",
       "name": "Rycerz",
-      "description": "Rycerz w pełnej zbroi z czerwonym pióropuszem, peleryną i tarczą.",
+      "description": "Rycerz w płytowej zbroi z przyłbicą, falującą peleryną, tabardem z herbem i pióropuszem.",
       "spec": "models/rycerz/model.json",
       "textures": [
         "models/rycerz/tex_0.png"
@@ -86,7 +86,7 @@
     {
       "id": "smok",
       "name": "Smok",
-      "description": "Skrzydlaty smok z zielonymi łuskami, rogami, ogonem i pazurami.",
+      "description": "Smok z rogami, otwieraną paszczą, świecącymi oczami, składanymi skrzydłami i ogonem z kolcami.",
       "spec": "models/smok/model.json",
       "textures": [
         "models/smok/tex_0.png"
@@ -95,7 +95,7 @@
     {
       "id": "kot",
       "name": "Kot Łasuch",
-      "description": "Puszysty pomarańczowy kot z dzwoneczkiem na obroży i długim ogonem.",
+      "description": "Pręgowany kot z wąsami, ruchomymi uszami, dzwoneczkiem, świecącymi oczami i machającym ogonem.",
       "spec": "models/kot/model.json",
       "textures": [
         "models/kot/tex_0.png"
@@ -104,7 +104,7 @@
     {
       "id": "astronauta",
       "name": "Kosmonauta",
-      "description": "Kombinezon kosmiczny ze złotym wizjerem i plecakiem tlenowym.",
+      "description": "Kombinezon kosmiczny ze złotym wizjerem, panelem sterowania, butlami tlenowymi i migającą antenką.",
       "spec": "models/astronauta/model.json",
       "textures": [
         "models/astronauta/tex_0.png"
@@ -113,7 +113,7 @@
     {
       "id": "cien",
       "name": "Cień",
-      "description": "Szybki ninja w ciemnym stroju z fioletowymi akcentami i kataną na plecach.",
+      "description": "Ninja z kataną na plecach, powiewającą opaską, owijkami, naramiennikiem i świecącymi oczami.",
       "spec": "models/cien/model.json",
       "textures": [
         "models/cien/tex_0.png"
@@ -122,7 +122,7 @@
     {
       "id": "creeper",
       "name": "Creeper",
-      "description": "Syczący zielony wybuchowiec na czterech nóżkach. Przy ataku nadyma się jak przed wybuchem.",
+      "description": "Creeper z wgłębioną twarzą i palcami u nóżek. Przy ataku nadyma się, drży i sypie iskrami.",
       "spec": "models/creeper/model.json",
       "textures": [
         "models/creeper/tex_0.png"
@@ -131,7 +131,7 @@
     {
       "id": "zombie",
       "name": "Zombie",
-      "description": "Ożywieniec w podartej koszuli. Chodzi chwiejnym krokiem z wyciągniętymi rękami.",
+      "description": "Ożywieniec w podartej koszuli z ruchomą szczęką, wystającą kością i wyciągniętymi rękami.",
       "spec": "models/zombie/model.json",
       "textures": [
         "models/zombie/tex_0.png"
@@ -140,7 +140,7 @@
     {
       "id": "szkielet",
       "name": "Szkielet",
-      "description": "Kościotrup z ażurowymi żebrami i cienkimi kośćmi. Czujnie się rozgląda, świetny z łukiem.",
+      "description": "Kościotrup z żebrami z osobnych kości, kręgosłupem, klekoczącą żuchwą i kołczanem ze strzałami.",
       "spec": "models/szkielet/model.json",
       "textures": [
         "models/szkielet/tex_0.png"
@@ -149,7 +149,7 @@
     {
       "id": "enderman",
       "name": "Enderman",
-      "description": "Wysoka, smukła postać o fioletowych oczach. Przy ataku drży i unosi długie ręce.",
+      "description": "Smukły enderman ze świecącymi oczami i wirującymi fioletowymi cząstkami. W gniewie otwiera paszczę.",
       "spec": "models/enderman/model.json",
       "textures": [
         "models/enderman/tex_0.png"
@@ -158,7 +158,7 @@
     {
       "id": "golem",
       "name": "Żelazny golem",
-      "description": "Potężny obrońca wioski porośnięty pnączami. Ciężki krok i uderzenie obiema rękami.",
+      "description": "Potężny golem z nitowanym pancerzem, pnączami i liśćmi. Ciężki krok i cios obiema rękami.",
       "spec": "models/golem/model.json",
       "textures": [
         "models/golem/tex_0.png"
@@ -167,7 +167,7 @@
     {
       "id": "blaze",
       "name": "Blaze",
-      "description": "Płomienna głowa unosząca się nad trzema wirującymi pierścieniami żarzących się prętów.",
+      "description": "Świecący blaze z trzema wirującymi pierścieniami prętów i unoszącymi się iskrami ognia.",
       "spec": "models/blaze/model.json",
       "textures": [
         "models/blaze/tex_0.png"
@@ -176,7 +176,7 @@
     {
       "id": "balwan",
       "name": "Bałwan",
-      "description": "Śnieżny golem w dyniowej głowie z patykowatymi rękami. Kiwa się i podskakuje przy chodzeniu.",
+      "description": "Bałwan z rzeźbioną dynią, w której pali się światło, szalikiem i patykowatymi rękami.",
       "spec": "models/balwan/model.json",
       "textures": [
         "models/balwan/tex_0.png"

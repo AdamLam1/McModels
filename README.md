@@ -39,7 +39,8 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 - 👊 **Zamach ręki** przy uderzeniu, kopaniu, stawianiu bloku i użyciu przedmiotu.
 - 🧘 **Pozy jak u gracza**: kucanie, pływanie, lot na elytrze, siedzenie w pojeździe, sen w łóżku, łuk, kusza, jedzenie i picie, tarcza, trójząb, luneta, róg.
 - 🏷️ **Nick nad głową** z kolorem i prefiksem drużyny, przygaszony przy kucaniu, z obsługą ukrytych nicków i niewidzialności.
-- 🐲 **13 wbudowanych modeli 3D**, w tym 7 mobów (creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan) z animacjami.
+- 🐲 **13 szczegółowych modeli 3D** (do 100 kostek każdy, cieniowane tekstury pixel-art), w tym 7 mobów (creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan), z animacjami i ruchomymi detalami: peleryny, ogony, szczęki, skrzydła.
+- ✨ **Świecące części**: oczy, wizjery i płomienie mają pełną jasność także w nocy.
 - 🎬 **Animacje z Blockbench** (`idle`, `walk`, `sneak`, `attack`, `swim`, `fly`, `sit` i dowolne zapętlone, np. ogon czy skrzydła), z wyrażeniami Molang.
 - 🌐 **Panel WWW** do wgrywania skórek i modeli prosto z przeglądarki, z jednorazowym linkiem z gry.
 - 📦 **Paczka zasobów generowana automatycznie** i wysyłana graczom przez wbudowany serwer HTTP.
@@ -49,6 +50,15 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 ## Galeria
 
 Wbudowane modele 3D i skórki dostępne od razu po instalacji:
+
+| Model | Detale i animacje |
+|---|---|
+| **Rycerz** | zbroja płytowa ze złotymi lamówkami, kolczuga, przyłbica, tabard z herbem, falująca peleryna i pióropusz |
+| **Smok** | rogi, kryza, kolce na grzbiecie, otwierana szczęka, świecące oczy, dwuczłonowe skrzydła z błoną i czteroczłonowy ogon |
+| **Robot bojowy** | zaokrąglony pancerz, świecący rdzeń i wizjer z ruchomym skanerem, antena, blaster w lewej ręce, płomienie z plecaka przy lataniu |
+| **Kot Łasuch** | pręgi, pyszczek z wąsami, ruchome uszy, dzwoneczek na obroży, świecące oczy, ogon z czterech członów |
+| **Kosmonauta** | hełm ze złotym wizjerem, panel z przyciskami, butle tlenowe, świecące lampki i migająca antenka |
+| **Cień** | ninja z kataną na plecach, powiewającą opaską, naramiennikiem, sakiewką z shurikenem i świecącymi oczami |
 
 <img src="docs/images/gallery.png" alt="Galeria wbudowanych modeli i skórek" width="100%">
 
@@ -63,15 +73,16 @@ Siedem modeli inspirowanych mobami z Minecrafta, z własnymi teksturami pixel-ar
 
 | Model | Animacje |
 |---|---|
-| **Creeper** | cztery nogi chodzą na krzyż, głowa się rozgląda, przy ataku nadyma się jak przed wybuchem |
-| **Zombie** | ręce zawsze wyciągnięte przed siebie, chwiejny chód, przy ataku pchnięcie rękami |
-| **Szkielet** | ażurowe żebra i cienkie kości, czujnie rozgląda się na boki, dobrze wygląda z łukiem |
-| **Enderman** | wysoki i smukły, długie płynne kroki, przy ataku drży i unosi ręce |
-| **Żelazny golem** | porośnięty pnączami, ciężki kołyszący krok, cios obiema rękami z góry |
-| **Blaze** | unosi się w powietrzu, trzy pierścienie prętów wirują w różne strony |
-| **Bałwan** | bez nóg — kiwa się i podskakuje przy chodzeniu, patykowate ręce trzymają przedmioty |
+| **Creeper** | wgłębiona twarz, palce u nóżek, cztery nogi chodzą na krzyż; przy ataku nadyma się, drży i sypie świecącymi iskrami |
+| **Zombie** | podarta koszula i spodnie, ruchoma szczęka z zębami, wystająca kość, jeden but; ręce wyciągnięte, chwiejny chód |
+| **Szkielet** | żebra z osobnych kości, kręgosłup, miednica, kołczan ze strzałami; klekocze żuchwą i rozgląda się na boki |
+| **Enderman** | wysoki, smukły, członowane kończyny z palcami, świecące oczy i wirujące cząstki; w gniewie otwiera paszczę i drży |
+| **Żelazny golem** | nitowany pancerz, pnącza i liście, krzaczaste brwi, nos; ciężki krok i cios obiema rękami z góry |
+| **Blaze** | świecąca głowa i trzy wirujące w różne strony pierścienie prętów, dymny rdzeń z żarem, unoszące się iskry ognia |
+| **Bałwan** | kule śniegu, dynia z rzeźbioną twarzą, w której pali się światło, szalik z frędzlami, patykowate ręce trzymają przedmioty |
 
-Modele są generowane skryptem [`tools/generate_assets.py`](tools/generate_assets.py), a ich pliki
+Modele są opisane w [`tools/models3d.py`](tools/models3d.py) (narzędzia: [`tools/mm3d.py`](tools/mm3d.py) — materiały z cieniowaniem,
+pakowanie tekstur, podgląd) i generowane skryptem [`tools/generate_assets.py`](tools/generate_assets.py), a ich pliki
 `model.json` (w `src/main/resources/builtin/models/`) są też gotowym przykładem animacji z keyframe'ami i Molangiem.
 
 Menu `/models` w grze i panel do wgrywania własnych plików:
@@ -192,6 +203,8 @@ Modele można dodać na dwa sposoby:
 | `item_right`, `item_left` | `przedmiot_prawy`, `przedmiot_lewy` | Punkt chwytu przedmiotu (pusta grupa lub lokator w grupie ręki); bez niej przedmiot trafia na koniec ręki |
 
 Pozostałe grupy podążają za rodzicem. Punkt obrotu (pivot) grupy to staw: bark, biodro, szyja.
+
+Grupa, której nazwa zawiera `glow` (albo `swiec`, np. `oczy_glow`, `swiecace_oczy`), świeci: rysuje się w pełnej jasności także w nocy i w jaskini. Tak działają oczy smoka i endermana, wizjer robota czy płomienie blaze'a.
 
 ### Animacje
 

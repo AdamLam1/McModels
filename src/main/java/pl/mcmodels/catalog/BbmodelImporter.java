@@ -384,6 +384,12 @@ public final class BbmodelImporter {
         return uvSizes.get(tex);
     }
 
+    /** Grupa swieci, gdy jej nazwa zawiera "glow", "emissive" albo "swiec" (np. "oczy_glow", "swiecace"). */
+    static boolean isGlowName(String name) {
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+        return n.contains("glow") || n.contains("emissive") || n.contains("swiec") || n.contains("świec");
+    }
+
     private static ModelSpec.Cube convertCube(RawCube rc) {
         ModelSpec.Cube c = new ModelSpec.Cube();
         c.from = rc.cube.from.clone();
@@ -476,6 +482,7 @@ public final class BbmodelImporter {
                 part.name = pb.unique(sanitizeName(rawName));
                 part.parent = parentPart != null ? parentPart.name : null;
                 part.role = mapRole(rawName);
+                part.glow = isGlowName(rawName);
                 part.pivot = go.has("origin") ? readVec3(go.getAsJsonArray("origin")) : new float[]{0, 0, 0};
                 part.rotation = go.has("rotation") ? readVec3(go.getAsJsonArray("rotation")) : new float[]{0, 0, 0};
                 part.uuid = ModelSpec.str(go, "uuid", null);
