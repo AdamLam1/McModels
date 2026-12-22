@@ -505,7 +505,7 @@ public final class PlayerDisplayManager {
         Map<Integer, Entity> map = hiddenByViewer.computeIfAbsent(viewer.getUniqueId(), k -> new HashMap<>());
         int id = entity.getEntityId();
         if (hide) {
-            if (!map.containsKey(id)) {
+            if (!map.containsKey(id) || viewer.canSee(entity)) {
                 map.put(id, entity);
                 viewer.hideEntity(plugin, entity);
             }
@@ -523,7 +523,8 @@ public final class PlayerDisplayManager {
         Map<Integer, Entity> map = shownByViewer.computeIfAbsent(viewer.getUniqueId(), k -> new HashMap<>());
         int id = entity.getEntityId();
         if (show) {
-            if (!map.containsKey(id)) {
+            // serwer zapomina o pokazaniu encji, ktora trafila do niewczytanego chunka (teleport) - wtedy pokazujemy ja znowu
+            if (!map.containsKey(id) || !viewer.canSee(entity)) {
                 map.put(id, entity);
                 viewer.showEntity(plugin, entity);
             }
@@ -888,10 +889,16 @@ public final class PlayerDisplayManager {
     public void onSwing(Player player, boolean offhand) {
         ActiveModel am = active.get(player.getUniqueId());
         if (am == null) return;
-        startSwing(am, offhand, swingDuration(player));
+        startSwing(am, offhand, swingDuration(player), works(player));
     }
 
-    private static void startSwing(ActiveModel am, boolean offhand, int duration) {
+    /** Kopanie zamiast walki: gracz celuje w blok w zasiegu reki, a nie w istote. */
+    private static boolean works(Player player) {
+        return player.getTargetBlockExact(5) != null && player.getTargetEntity(4) == null;
+    }
+
+    /** work = kopanie, stawianie bloku lub uzycie przedmiotu: zwykly zamach zamiast bojowej animacji calego ciala. */
+    private static void startSwing(ActiveModel am, boolean offhand, int duration, boolean work) {
         // jak w grze: zamach zaczyna sie od nowa dopiero po polowie poprzedniego
         if (!am.swinging || am.swingTick >= duration / 2 || am.swingTick < 0) {
             am.swingTick = 0;
@@ -901,6 +908,11 @@ public final class PlayerDisplayManager {
             List<AnimEntry> attacks = am.rig.of(ModelAnimation.Kind.ATTACK);
             if (attacks.isEmpty()) return;
             Play p = am.attackPlay;
+            if (work && attacks.getFirst().anim().override) {
+                if (p.active()) p.stopping = true;
+                am.emotePlay.stopping = true;
+                return;
+            }
             // dlugi atak (np. uderzenie o ziemie) nie zaczyna sie od nowa przy kazdym kliknieciu
             if (p.active() && p.entry.anim().override && p.time < p.entry.anim().effectiveLength() * 0.7f) return;
             p.start(attacks.get(am.attackVariant++ % attacks.size()));
@@ -939,7 +951,7 @@ public final class PlayerDisplayManager {
             }
             boolean offhand = "OFF_HAND".equals(String.valueOf(swingHandMethod.invoke(swing)));
             int duration = ((Number) swingDurationMethod.invoke(swing)).intValue();
-            startSwing(am, offhand, Math.max(1, duration));
+            startSwing(am, offhand, Math.max(1, duration), true);
         } catch (Throwable t) {
             swingPollBroken = true;
             plugin.getLogger().warning("Nie mozna odczytac zamachow z serwera (" + t + ") - zamach tylko przy PlayerArmSwingEvent.");
