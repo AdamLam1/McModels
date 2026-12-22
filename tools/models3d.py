@@ -559,6 +559,7 @@ def build_cat(out):
     sym(ear)
 
     # oczy z osobnych kostek (przy 1 tekselu na jednostke malowana zrenica znikala): oczodol, teczowka, zrenica, blysk
+    m.use("head")  # inaczej oczodoly trafiaja do lewego ucha i ruszaja sie razem z nim
     sym(lambda sx, s: m.box(*X(sx, (1.2, 20.6, -4.6), (4.2, 24.2, -4.5)), solid("4a2408", bevel=False)))
     m.part("oczy_glow", "static", "head", (0, 22.4, -4.7), glow=True)
 
@@ -874,7 +875,11 @@ def build_creeper(out):
         "iskry_glow": {"scale": [(0, [1, 1, 1], "step"), (0.06, [100, 100, 100], "step"), (0.5, [1, 1, 1], "step")],
                        "rotation": [(0, [0, "query.anim_time * 400", 0])]},
     }, loop="once")
+    # przysiad: caly creeper sie splaszcza; tulow i glowa w tej animacji wylaczaja wbudowane pochylenie tulowia,
+    # ktore odrywalo przednie nogi (tylne sa jego dziecmi). 1.8 px znosi opuszczenie calej postaci przy kucaniu.
     m.anim("animation.creeper.sneak", 1.0, {
+        "body": {"position": [(0, [0, 1.8, 0])], "scale": [(0, [1.06, 0.82, 1.06])]},
+        "head": {"rotation": [(0, [0, 0, 0])]},
         "leg_right": {"rotation": [(0, [-12, 0, 0])]}, "leg_left": {"rotation": [(0, [-12, 0, 0])]},
         "noga_tyl_prawa": {"rotation": [(0, [12, 0, 0])]}, "noga_tyl_lewa": {"rotation": [(0, [12, 0, 0])]},
     })

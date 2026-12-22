@@ -300,6 +300,8 @@ public final class PlayerDisplayManager {
         float walkPos;
         float walkSpeed;
         float groundSpeed;
+        /** Obrot tulowia liczony jak w kliencie gry (NaN = jeszcze nieznany). */
+        float bodyYaw = Float.NaN;
         float sneak;
         float swim;
         float fly;
@@ -910,7 +912,8 @@ public final class PlayerDisplayManager {
         }
         am.lastPos = base;
         double dist = Math.sqrt(dx * dx + dz * dz);
-        if (dist > 4.0) {
+        boolean teleported = dist > 4.0;
+        if (teleported) {
             am.walkPos = 0;
             am.walkSpeed = 0;
             dist = 0;
@@ -935,7 +938,10 @@ public final class PlayerDisplayManager {
         }
         float attack = am.swinging ? am.swingTick / (float) am.swingDuration : 0f;
 
-        float bodyYaw = player.getBodyYaw();
+        if (Float.isNaN(am.bodyYaw) || riding || sleeping) am.bodyYaw = player.getBodyYaw();
+        else if (teleported) am.bodyYaw = base.getYaw();
+        else am.bodyYaw = turnBody(am.bodyYaw, base.getYaw(), dx, dz, attack > 0f, player.isBlocking());
+        float bodyYaw = am.bodyYaw;
         float netHeadYaw = wrapDegrees(base.getYaw() - bodyYaw);
         float pitch = base.getPitch();
         float hx = pitch * DEG, hy = netHeadYaw * DEG;
@@ -1484,6 +1490,25 @@ public final class PlayerDisplayManager {
         Matrix4f m = new Matrix4f().translation(p.x - off[0] * h, p.y - off[1] * h, p.z + off[2] * h);
         if (rot[0] != 0f || rot[1] != 0f || rot[2] != 0f) m.rotateZYX(rot[2], -rot[1], -rot[0]);
         return m.translate(-p.x, -p.y, -p.z);
+    }
+
+    /**
+     * Obrot tulowia jak w LivingEntity.tick/tickHeadTurn. Serwer nie liczy go dla graczy (pilnuje tylko, by glowa
+     * nie odchylala sie o wiecej niz 50 stopni), wiec bez tego idacy model mial tulow skrecony w bok.
+     */
+    static float turnBody(float body, float yaw, double dx, double dz, boolean attacking, boolean blocking) {
+        float target = body;
+        if (dx * dx + dz * dz > 0.0025) {
+            float walk = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f;
+            // cofanie sie: tulow zostaje przodem w strone patrzenia
+            target = Math.abs(wrapDegrees(yaw - walk)) > 95f ? walk - 180f : walk;
+        }
+        if (attacking) target = yaw;
+        body += wrapDegrees(target - body) * 0.3f;
+        float max = blocking ? 15f : 50f;
+        float head = wrapDegrees(yaw - body);
+        if (Math.abs(head) > max) body += head - Math.signum(head) * max;
+        return wrapDegrees(body);
     }
 
     private static BlockFace bedFacing(Player player) {
