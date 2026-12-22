@@ -108,6 +108,8 @@ public final class ModelSpec {
         public float[] from = {0, 0, 0};
         public float[] to = {16, 16, 16};
         public ElementRotation rotation; // opcjonalna rotacja elementu
+        /** Kostka swieci w ciemnosci (np. krysztal na kamiennej rece), gdy cala czesc nie ma pola glow. */
+        public boolean glow;
 
         public boolean rotated() {
             return rotation != null && (rotation.euler != null || rotation.angle != 0f);
@@ -198,6 +200,7 @@ public final class ModelSpec {
                     }
                     co.add("rotation", ro);
                 }
+                if (c.glow) co.addProperty("glow", true);
                 JsonObject faces = new JsonObject();
                 for (Map.Entry<String, Face> e : c.faces.entrySet()) {
                     Face f = e.getValue();
@@ -276,6 +279,7 @@ public final class ModelSpec {
                         if (ro.has("euler")) r.euler = floats(ro.getAsJsonArray("euler"), 3);
                         c.rotation = r;
                     }
+                    c.glow = co.has("glow") && co.get("glow").getAsBoolean();
                     JsonObject faces = co.getAsJsonObject("faces");
                     for (String fn : FACES) {
                         if (!faces.has(fn)) continue;

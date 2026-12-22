@@ -403,6 +403,7 @@ public final class ResourcePackBuilder {
         }
         eo.add("from", from);
         eo.add("to", to);
+        if (cube.glow) eo.addProperty("light_emission", 15);
         if (cube.rotation != null) {
             JsonObject ro = new JsonObject();
             JsonArray origin = new JsonArray();

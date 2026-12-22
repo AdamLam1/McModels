@@ -58,6 +58,7 @@ public final class BbmodelImporter {
         // --- tekstury
         List<ModelSpec.Texture> textures = new ArrayList<>();
         List<float[]> uvSizes = new ArrayList<>();
+        List<Boolean> emissive = new ArrayList<>();
         Map<Integer, byte[]> tempPng = new HashMap<>();
         JsonArray texArr = root.has("textures") && root.get("textures").isJsonArray() ? root.getAsJsonArray("textures") : new JsonArray();
         if (texArr.isEmpty()) throw new IllegalArgumentException("Model nie zawiera tekstur. Dodaj teksture PNG do projektu w Blockbench.");
@@ -105,6 +106,7 @@ public final class BbmodelImporter {
             if (uw <= 0) uw = resW > 0 ? resW : w;
             if (uh <= 0) uh = resH > 0 ? resH : h;
             uvSizes.add(new float[]{uw, uh});
+            emissive.add("emissive".equalsIgnoreCase(ModelSpec.str(to, "render_mode", "")));
             totalBytes += png.length;
             if (textures.size() > MAX_TEXTURES) throw new IllegalArgumentException("Za duzo tekstur (maksymalnie " + MAX_TEXTURES + ").");
             if (totalBytes > 8_000_000) throw new IllegalArgumentException("Laczny rozmiar tekstur przekracza 8 MB.");
@@ -208,6 +210,7 @@ public final class BbmodelImporter {
                     };
                     if (fo.has("rotation")) f.rotation = Math.floorMod(Math.round(ModelSpec.num(fo, "rotation", 0)), 360);
                     rc.cube.faces.put(fn, f);
+                    if (emissive.get(tex)) rc.cube.glow = true;
                 }
             }
             if (rc.cube.faces.isEmpty()) continue;
@@ -300,6 +303,8 @@ public final class BbmodelImporter {
             if (p.uuid != null) byUuid.put(p.uuid, p);
             byName.putIfAbsent(p.name.toLowerCase(Locale.ROOT), p);
         }
+        // od formatu 5.0 klatki nie maja juz odwroconych osi (obrot X i Y, przesuniecie X)
+        boolean direct = formatMajor(root) >= 5;
         int totalKeys = 0;
         for (JsonElement ae : root.getAsJsonArray("animations")) {
             if (!ae.isJsonObject()) continue;
@@ -342,6 +347,13 @@ public final class BbmodelImporter {
                     float def = channel.equals("scale") ? 1f : 0f;
                     key.pre = dataPoint(dps.get(0).getAsJsonObject(), def);
                     if (dps.size() > 1 && dps.get(1).isJsonObject()) key.post = dataPoint(dps.get(1).getAsJsonObject(), def);
+                    if (direct && !channel.equals("scale")) {
+                        for (Molang.Value[] v : new Molang.Value[][]{key.pre, key.post}) {
+                            if (v == null) continue;
+                            v[0] = negate(v[0]);
+                            if (channel.equals("rotation")) v[1] = negate(v[1]);
+                        }
+                    }
                     ModelAnimation.Channel ch = switch (channel) {
                         case "rotation" -> track.rotation == null ? (track.rotation = new ModelAnimation.Channel()) : track.rotation;
                         case "position" -> track.position == null ? (track.position = new ModelAnimation.Channel()) : track.position;
@@ -358,6 +370,20 @@ public final class BbmodelImporter {
             if (!anim.bones.isEmpty()) out.add(anim);
         }
         return out;
+    }
+
+    private static Molang.Value negate(Molang.Value v) {
+        return v.isConstant() ? Molang.Value.of(-v.constant) : Molang.Value.parse("-(" + v.source + ")");
+    }
+
+    /** Glowny numer wersji formatu pliku (meta.format_version: "4.10", "5.0"). */
+    private static int formatMajor(JsonObject root) {
+        if (!root.has("meta") || !root.get("meta").isJsonObject()) return 0;
+        try {
+            return Integer.parseInt(ModelSpec.str(root.getAsJsonObject("meta"), "format_version", "0").split("\\.")[0].trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private static Molang.Value[] dataPoint(JsonObject dp, float def) {
