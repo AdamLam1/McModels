@@ -18,7 +18,11 @@ import java.util.Set;
  */
 final class ArmorFit {
     /** Element zbroi: czesc modelu, do ktorej jest przyczepiony, i jego granice w ukladzie modelu (px). */
-    record Fitted(ArmorPiece piece, int part, float[] from, float[] to) {}
+    record Fitted(ArmorPiece piece, int part, float[] from, float[] to, float[] rotation) {
+        Fitted(ArmorPiece piece, int part, float[] from, float[] to) {
+            this(piece, part, from, to, null);
+        }
+    }
 
     /** Kostka nalezy do bryly czesci, gdy ma co najmniej taki ulamek objetosci najwiekszej kostki. */
     private static final float CORE_VOLUME = 0.45f;
@@ -35,7 +39,7 @@ final class ArmorFit {
             for (int i = 0; i < spec.parts.size(); i++) {
                 if (!spec.parts.get(i).name.equals(a.part)) continue;
                 custom.add(a.piece);
-                out.add(new Fitted(a.piece, i, a.from, a.to));
+                out.add(new Fitted(a.piece, i, a.from, a.to, a.rotation));
                 break;
             }
         }
@@ -109,7 +113,7 @@ final class ArmorFit {
         // drugi przebieg lapie detale przyczepione do detali (np. palce do stopy)
         for (int n = 0; n < cubes.size() * 2; n++) {
             ModelSpec.Cube c = cubes.get(n % cubes.size());
-            if (c.rotation != null && c.rotation.angle != 0f) continue;
+            if (c.rotated()) continue;
             float[] lo = new float[3], hi = new float[3];
             boolean touches = true;
             for (int k = 0; k < 3; k++) {
@@ -185,7 +189,7 @@ final class ArmorFit {
         float best = 0f;
         for (int pass = 0; pass < 2 && in.isEmpty(); pass++) {
             for (ModelSpec.Cube c : cubes) {
-                if (c.rotation != null && c.rotation.angle != 0f && pass == 0) continue;
+                if (c.rotated() && pass == 0) continue;
                 float lo = Math.min(c.from[1], c.to[1]), hi = Math.max(c.from[1], c.to[1]);
                 float common = Math.min(hi, y1) - Math.max(lo, y0);
                 // kostka ma lezec glownie w pasie albo zajmowac jego spora czesc

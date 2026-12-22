@@ -731,6 +731,7 @@ public final class MenuManager implements Listener {
             lore.add("<gray>Model 3D • części: <white>" + m.spec.parts.size() + "</white> • kostki: <white>" + cubes + "</white></gray>");
             String src = sourceLore(s.viewer, m.builtin, m.importFile, m.owner, m.author, false);
             if (src != null) lore.add(src);
+            if (m.credit != null) lore.add("<gray>Autor modelu: <white>" + Msg.safe(m.credit) + "</white></gray>");
             if (!pack) lore.add("<yellow>Wymaga paczki zasobów - kliknij, aby ją pobrać.</yellow>");
             lore.add("");
             if (active) {

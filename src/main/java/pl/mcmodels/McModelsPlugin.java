@@ -249,6 +249,21 @@ public final class McModelsPlugin extends JavaPlugin implements Listener, Comman
         displays.onSwing(e.getPlayer(), e.getAnimationType() == PlayerAnimationType.OFF_ARM_SWING);
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDamage(org.bukkit.event.entity.EntityDamageEvent e) {
+        if (e.getEntity() instanceof Player p && e.getFinalDamage() > 0) displays.onHurt(p);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDeath(org.bukkit.event.entity.PlayerDeathEvent e) {
+        displays.onDeath(e.getEntity());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onJump(com.destroystokyo.paper.event.player.PlayerJumpEvent e) {
+        displays.onJump(e.getPlayer());
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onInventoryClick(InventoryClickEvent e) {
         if (e.getWhoClicked() instanceof Player p) displays.onInventoryRefresh(p);
@@ -388,6 +403,13 @@ public final class McModelsPlugin extends JavaPlugin implements Listener, Comman
                 menus.refresh(p);
                 notifyPlayer(p, "<green>Przywrocono domyslny wyglad postaci.</green>");
             }
+            case "emote", "emotka", "emotki" -> {
+                if (!(sender instanceof Player p)) {
+                    sender.sendMessage("Tej komendy moze uzywac tylko gracz.");
+                    return true;
+                }
+                emoteCommand(p, args.length < 2 ? null : args[1]);
+            }
             case "set", "ustaw" -> {
                 if (!sender.hasPermission("mcmodels.admin")) {
                     send(sender, "<red>Brak uprawnien (mcmodels.admin).</red>");
@@ -494,9 +516,27 @@ public final class McModelsPlugin extends JavaPlugin implements Listener, Comman
         return true;
     }
 
+    private void emoteCommand(Player p, String name) {
+        if (!p.hasPermission("mcmodels.use")) {
+            notifyPlayer(p, "<red>Nie masz uprawnien (mcmodels.use).</red>");
+            return;
+        }
+        List<String> emotes = displays.emotes(p);
+        if (emotes.isEmpty()) {
+            notifyPlayer(p, "<yellow>Twoj obecny wyglad nie ma emotek.</yellow>");
+        } else if (name != null && (name.equalsIgnoreCase("stop") || name.equalsIgnoreCase("koniec"))) {
+            displays.stopEmote(p);
+        } else if (name == null || !displays.playEmote(p, name)) {
+            StringBuilder sb = new StringBuilder("<gray>Emotki (kliknij):</gray>");
+            for (String e : emotes) sb.append(" <click:run_command:'/models emote ").append(e).append("'><aqua>[").append(Msg.safe(e)).append("]</aqua></click>");
+            notifyPlayer(p, sb.toString());
+        }
+    }
+
     private void help(CommandSender sender) {
         send(sender, "<gold>Komendy McModels:</gold>");
         send(sender, "<white>/models</white> <gray>- menu wyboru wygladu</gray>");
+        send(sender, "<white>/models emote [nazwa]</white> <gray>- emotki modelu (taniec, ryk, machanie...)</gray>");
         send(sender, "<white>/models upload</white> <gray>- link do panelu wgrywania wlasnych modeli (.bbmodel) i skorek</gray>");
         send(sender, "<white>/models list</white> <gray>- dostepne modele i skorki (z id)</gray>");
         send(sender, "<white>/models use <id></white> <gray>- zaloz model/skorke, </gray><white>/models off</white> <gray>- zdejmij</gray>");
@@ -610,6 +650,7 @@ public final class McModelsPlugin extends JavaPlugin implements Listener, Comman
             opts.add("list");
             opts.add("use");
             opts.add("off");
+            opts.add("emote");
             if (sender.hasPermission("mcmodels.reload")) opts.add("reload");
             if (sender.hasPermission("mcmodels.admin")) opts.addAll(List.of("reset", "import", "set", "share", "unshare", "delete"));
             String prefix = args[0].toLowerCase();
@@ -623,6 +664,11 @@ public final class McModelsPlugin extends JavaPlugin implements Listener, Comman
             for (CatalogModel m : catalog.modelsFor(p.getUniqueId())) ids.add(m.id);
             for (Skin s : catalog.skinsFor(p.getUniqueId())) ids.add(s.id);
             return filter(ids, args[1]);
+        }
+        if (args.length == 2 && (sub0.equals("emote") || sub0.equals("emotka")) && sender instanceof Player p) {
+            List<String> names = new ArrayList<>(displays.emotes(p));
+            if (!names.isEmpty()) names.add("stop");
+            return filter(names, args[1]);
         }
         if (args.length == 2 && sub0.equals("list")) return filter(sender.hasPermission("mcmodels.admin") ? List.of("all") : List.of(), args[1]);
         if (args.length == 2 && sub0.equals("import") && sender.hasPermission("mcmodels.admin")) return filter(List.of("scan"), args[1]);

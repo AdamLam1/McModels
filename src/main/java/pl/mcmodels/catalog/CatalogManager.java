@@ -369,6 +369,7 @@ public final class CatalogManager {
                 }
                 if (!ok) continue;
                 CatalogModel m = new CatalogModel(id, ModelSpec.str(o, "name", id), ModelSpec.str(o, "description", ""), spec, true, null);
+                m.credit = ModelSpec.str(o, "credit", null);
                 models.put(id, m);
                 builtinModelOrder.add(id);
             }

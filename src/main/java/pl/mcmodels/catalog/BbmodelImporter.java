@@ -309,6 +309,7 @@ public final class BbmodelImporter {
             anim.name = ModelSpec.str(ao, "name", "animation");
             anim.loop = ModelSpec.str(ao, "loop", "once").toLowerCase(Locale.ROOT);
             anim.length = Math.max(0f, Math.min(600f, ModelSpec.num(ao, "length", 0f)));
+            anim.override = ao.has("override") && ao.get("override").isJsonPrimitive() && ao.get("override").getAsBoolean();
             if (!ao.has("animators") || !ao.get("animators").isJsonObject()) continue;
             for (Map.Entry<String, JsonElement> en : ao.getAsJsonObject("animators").entrySet()) {
                 if (!en.getValue().isJsonObject()) continue;
@@ -395,7 +396,7 @@ public final class BbmodelImporter {
         c.from = rc.cube.from.clone();
         c.to = rc.cube.to.clone();
         c.faces = new LinkedHashMap<>(rc.cube.faces);
-        // rotacja elementu: item model obsluguje tylko jedna os, katy bedace wielokrotnoscia 22.5 w zakresie -45..45
+        // Minecraft 26.x przyjmuje dowolne katy wokol trzech osi, w tej samej kolejnosci co Blockbench (ZYX)
         int axes = 0, axisIdx = 0;
         for (int k = 0; k < 3; k++) {
             if (Math.abs(rc.rot[k]) > 0.0001f) {
@@ -404,44 +405,16 @@ public final class BbmodelImporter {
             }
         }
         if (axes == 0) return c;
-        float angle = rc.rot[axisIdx];
-        boolean ok = axes == 1 && Math.abs(angle) <= 45.0001f && Math.abs(angle / 22.5f - Math.round(angle / 22.5f)) < 0.01f;
-        if (ok) {
-            ModelSpec.ElementRotation er = new ModelSpec.ElementRotation();
-            er.origin = rc.origin.clone();
+        ModelSpec.ElementRotation er = new ModelSpec.ElementRotation();
+        er.origin = rc.origin.clone();
+        if (axes == 1) {
             er.axis = axisIdx == 0 ? "x" : axisIdx == 1 ? "y" : "z";
-            er.angle = angle;
-            c.rotation = er;
+            er.angle = rc.rot[axisIdx];
         } else {
-            // przyblizenie: obroc wierzcholki i utworz bryle ograniczajaca (bezpieczne dla klienta)
-            float[] min = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
-            float[] max = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
-            double rx = Math.toRadians(rc.rot[0]), ry = Math.toRadians(rc.rot[1]), rz = Math.toRadians(rc.rot[2]);
-            for (int m = 0; m < 8; m++) {
-                float x = ((m & 1) == 0 ? rc.cube.from[0] : rc.cube.to[0]) - rc.origin[0];
-                float y = ((m & 2) == 0 ? rc.cube.from[1] : rc.cube.to[1]) - rc.origin[1];
-                float z = ((m & 4) == 0 ? rc.cube.from[2] : rc.cube.to[2]) - rc.origin[2];
-                double[] v = rotateXyz(x, y, z, rx, ry, rz);
-                for (int k = 0; k < 3; k++) {
-                    float val = (float) (v[k] + rc.origin[k]);
-                    min[k] = Math.min(min[k], val);
-                    max[k] = Math.max(max[k], val);
-                }
-            }
-            c.from = min;
-            c.to = max;
+            er.euler = rc.rot.clone();
         }
+        c.rotation = er;
         return c;
-    }
-
-    private static double[] rotateXyz(double x, double y, double z, double rx, double ry, double rz) {
-        // R = Ry * Rx * Rz
-        double cz = Math.cos(rz), sz = Math.sin(rz);
-        double x1 = x * cz - y * sz, y1 = x * sz + y * cz, z1 = z;
-        double cx = Math.cos(rx), sx = Math.sin(rx);
-        double x2 = x1, y2 = y1 * cx - z1 * sx, z2 = y1 * sx + z1 * cx;
-        double cy = Math.cos(ry), sy = Math.sin(ry);
-        return new double[]{x2 * cy + z2 * sy, y2, -x2 * sy + z2 * cy};
     }
 
     private static void traverseOutliner(JsonArray arr, ModelSpec.Part parentPart, PartBuilder pb,

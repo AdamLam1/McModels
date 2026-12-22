@@ -25,6 +25,8 @@ public final class CatalogModel {
     public UUID author;
     /** Nazwa pliku w folderze import/, z ktorego pochodzi model serwerowy; null dla pozostalych. */
     public String importFile;
+    /** Tworca modelu z zewnatrz i licencja (np. "@polyjo, CC BY 4.0"); null dla wlasnych modeli pluginu. */
+    public String credit;
     /** Opcjonalne uprawnienie wymagane do uzycia modelu (tylko modele serwerowe). */
     public String permission;
 

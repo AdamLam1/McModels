@@ -19,7 +19,11 @@ import java.util.Locale;
 public final class ModelAnimation {
     /** Rozpoznawane rodzaje animacji (po nazwie). */
     public enum Kind {
-        IDLE, WALK, SNEAK, ATTACK, SWIM, FLY, SIT,
+        IDLE, WALK, RUN, SNEAK, SNEAK_WALK, ATTACK, SWIM, FLY, SIT,
+        /** Jednorazowe: skok, obrazenia, smierc, przypadkowy gest w spoczynku. */
+        JUMP, HURT, DEATH, FIDGET,
+        /** Uruchamiana komenda /models emote. */
+        EMOTE,
         /** Dowolna inna animacja zapetlona - gra stale (np. ogon, skrzydla). */
         LOOP
     }
@@ -27,6 +31,8 @@ public final class ModelAnimation {
     public String name = "animation";
     /** loop, once, hold */
     public String loop = "loop";
+    /** Zastepuje nizsze animacje na czesciach, ktorymi rusza (jak "override" w Blockbench); false = dodaje sie do nich. */
+    public boolean override;
     /** Dlugosc w sekundach. */
     public float length;
     public List<BoneTrack> bones = new ArrayList<>();
@@ -62,18 +68,32 @@ public final class ModelAnimation {
         }
     }
 
-    /** Rodzaj animacji wyznaczony z nazwy (PL/EN); null = animacja jednorazowa o nieznanej nazwie (pomijana). */
+    /** Rodzaj animacji wyznaczony z nazwy (PL/EN); jednorazowa o nieznanej nazwie to emotka. */
     public Kind kind() {
-        String n = baseName(name);
+        String full = baseName(name);
+        if (full.startsWith("emote_") || full.startsWith("emotka_")) return Kind.EMOTE;
+        // warianty tego samego rodzaju: "attack 1", "attack 2"
+        String n = full.replaceAll("_?\\d+$", "");
         if (matches(n, "idle", "stand", "standing", "breath", "breathing", "spoczynek", "bezczynnosc", "stanie", "oddech")) return Kind.IDLE;
-        if (matches(n, "walk", "walking", "move", "moving", "run", "running", "chod", "chodzenie", "bieg", "bieganie", "ruch")) return Kind.WALK;
+        if (matches(n, "walk", "walking", "move", "moving", "chod", "chodzenie", "ruch")) return Kind.WALK;
+        if (matches(n, "run", "running", "sprint", "sprinting", "bieg", "bieganie")) return Kind.RUN;
+        if (matches(n, "sneak_walk", "crouch_walk", "crouch_run", "skradanie_chod")) return Kind.SNEAK_WALK;
         if (matches(n, "sneak", "sneaking", "crouch", "crouching", "kucanie", "skradanie", "kuc")) return Kind.SNEAK;
         if (matches(n, "attack", "swing", "hit", "punch", "atak", "uderzenie", "cios", "zamach")) return Kind.ATTACK;
         if (matches(n, "swim", "swimming", "plywanie", "plyw")) return Kind.SWIM;
         if (matches(n, "fly", "flying", "glide", "gliding", "elytra", "latanie", "lot", "szybowanie")) return Kind.FLY;
         if (matches(n, "sit", "sitting", "ride", "riding", "siedzenie", "jazda", "siad")) return Kind.SIT;
+        if (matches(n, "jump", "jumping", "skok")) return Kind.JUMP;
+        if (matches(n, "hurt", "damage", "obrazenia")) return Kind.HURT;
+        if (matches(n, "death", "die", "dying", "smierc")) return Kind.DEATH;
+        if (matches(n, "fidget", "gest")) return Kind.FIDGET;
         if ("loop".equalsIgnoreCase(loop)) return Kind.LOOP;
-        return null;
+        return Kind.EMOTE;
+    }
+
+    /** Nazwa emotki wpisywana w komendzie: "animation.santa.emote_dance" -> "dance". */
+    public String emoteName() {
+        return baseName(name).replaceFirst("^(emote|emotka)_", "");
     }
 
     private static boolean matches(String n, String... names) {
@@ -173,6 +193,7 @@ public final class ModelAnimation {
         o.addProperty("name", name);
         o.addProperty("loop", loop);
         o.addProperty("length", length);
+        if (override) o.addProperty("override", true);
         JsonArray arr = new JsonArray();
         for (BoneTrack b : bones) {
             JsonObject bo = new JsonObject();
@@ -214,6 +235,7 @@ public final class ModelAnimation {
         a.name = o.has("name") ? o.get("name").getAsString() : "animation";
         a.loop = o.has("loop") ? o.get("loop").getAsString() : "loop";
         a.length = o.has("length") ? o.get("length").getAsFloat() : 0f;
+        a.override = o.has("override") && o.get("override").getAsBoolean();
         if (o.has("bones") && o.get("bones").isJsonArray()) {
             for (JsonElement be : o.getAsJsonArray("bones")) {
                 JsonObject bo = be.getAsJsonObject();

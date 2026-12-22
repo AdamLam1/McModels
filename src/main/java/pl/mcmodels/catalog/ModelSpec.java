@@ -23,6 +23,10 @@ public final class ModelSpec {
 
     public String name = "";
     public float scale = 1f;
+    /** Wielkosc przedmiotow w dloniach wzgledem zwyklej (duze modele trzymaja wieksze narzedzia). */
+    public float itemScale = 1f;
+    /** Wysokosc sylwetki (px) bez kolcow i ozdob, od ktorej zalezy wielkosc ruchow; 0 = najwyzsza kostka. */
+    public float height;
     public List<Texture> textures = new ArrayList<>();
     public List<Part> parts = new ArrayList<>();
     /** Animacje z Blockbench (opcjonalne). */
@@ -75,6 +79,8 @@ public final class ModelSpec {
         public String part;
         public float[] from = {0, 0, 0};
         public float[] to = {0, 0, 0};
+        /** Obrot elementu wokol jego srodka (stopnie x, y, z; kolejnosc ZYX); null = bez obrotu. */
+        public float[] rotation;
     }
 
     public static final class Texture {
@@ -101,7 +107,12 @@ public final class ModelSpec {
     public static final class Cube {
         public float[] from = {0, 0, 0};
         public float[] to = {16, 16, 16};
-        public ElementRotation rotation; // opcjonalna rotacja elementu (tylko jedna os, wielokrotnosc 22.5 w -45..45)
+        public ElementRotation rotation; // opcjonalna rotacja elementu
+
+        public boolean rotated() {
+            return rotation != null && (rotation.euler != null || rotation.angle != 0f);
+        }
+
         public Map<String, Face> faces = new LinkedHashMap<>();
     }
 
@@ -109,6 +120,8 @@ public final class ModelSpec {
         public float[] origin = {0, 0, 0};
         public String axis = "y";
         public float angle;
+        /** Dowolny obrot wokol trzech osi (stopnie x, y, z; kolejnosc ZYX jak w Blockbench); null = axis + angle. */
+        public float[] euler;
     }
 
     public static final class Face {
@@ -150,6 +163,8 @@ public final class ModelSpec {
         root.addProperty("format", FORMAT);
         root.addProperty("name", spec.name);
         root.addProperty("scale", spec.scale);
+        if (spec.height > 0f) root.addProperty("height", spec.height);
+        if (spec.itemScale != 1f) root.addProperty("item_scale", spec.itemScale);
         JsonArray texs = new JsonArray();
         for (Texture t : spec.textures) {
             JsonObject o = new JsonObject();
@@ -176,8 +191,11 @@ public final class ModelSpec {
                 if (c.rotation != null) {
                     JsonObject ro = new JsonObject();
                     ro.add("origin", floats(c.rotation.origin));
-                    ro.addProperty("axis", c.rotation.axis);
-                    ro.addProperty("angle", c.rotation.angle);
+                    if (c.rotation.euler != null) ro.add("euler", floats(c.rotation.euler));
+                    else {
+                        ro.addProperty("axis", c.rotation.axis);
+                        ro.addProperty("angle", c.rotation.angle);
+                    }
                     co.add("rotation", ro);
                 }
                 JsonObject faces = new JsonObject();
@@ -204,6 +222,7 @@ public final class ModelSpec {
                 o.addProperty("part", a.part);
                 o.add("from", floats(a.from));
                 o.add("to", floats(a.to));
+                if (a.rotation != null) o.add("rotation", floats(a.rotation));
                 armor.add(o);
             }
             root.add("armor", armor);
@@ -221,6 +240,8 @@ public final class ModelSpec {
         ModelSpec spec = new ModelSpec();
         spec.name = str(root, "name", "Model");
         spec.scale = clamp(num(root, "scale", 1f), 0.25f, 4f);
+        spec.height = num(root, "height", 0f);
+        spec.itemScale = clamp(num(root, "item_scale", 1f), 0.25f, 4f);
         if (root.has("textures")) {
             for (JsonElement el : root.getAsJsonArray("textures")) {
                 JsonObject o = el.getAsJsonObject();
@@ -252,6 +273,7 @@ public final class ModelSpec {
                         r.origin = floats(ro.getAsJsonArray("origin"), 3);
                         r.axis = str(ro, "axis", "y");
                         r.angle = num(ro, "angle", 0);
+                        if (ro.has("euler")) r.euler = floats(ro.getAsJsonArray("euler"), 3);
                         c.rotation = r;
                     }
                     JsonObject faces = co.getAsJsonObject("faces");
@@ -278,6 +300,7 @@ public final class ModelSpec {
                     a.part = str(o, "part", "");
                     a.from = floats(o.getAsJsonArray("from"), 3);
                     a.to = floats(o.getAsJsonArray("to"), 3);
+                    if (o.has("rotation")) a.rotation = floats(o.getAsJsonArray("rotation"), 3);
                     spec.armor.add(a);
                 } catch (RuntimeException ignored) {
                     // uszkodzony wpis - element dopasuje sie automatycznie
