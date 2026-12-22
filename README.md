@@ -36,6 +36,7 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 - 🧍 **Modele 3D zamiast postaci gracza** — każda część modelu to osobna encja `ItemDisplay`, sterowana przez serwer.
 - 🎨 **Skórki 2D 64×64** wyświetlane jako model 3D (klasyczna i slim budowa ciała).
 - 🗡️ **Przedmiot w dłoni** (główna i druga ręka) porusza się razem z ręką i zmienia się od razu po zmianie slotu, podniesieniu, wyrzuceniu czy zamianie rąk (F).
+- 🛡️ **Zbroja na modelu** — noszona zbroja (skóra z kolorem farby, kolczuga, miedź, żelazo, złoto, diament, netheryt, skorupa żółwia) dopasowuje się do kształtu każdego modelu, także wgranego, razem z blaskiem zaklęć.
 - 👊 **Zamach ręki** przy uderzeniu, kopaniu, stawianiu bloku i użyciu przedmiotu.
 - 🧘 **Pozy jak u gracza**: kucanie, pływanie, lot na elytrze, siedzenie w pojeździe, sen w łóżku, łuk, kusza, jedzenie i picie, tarcza, trójząb, luneta, róg.
 - 🏷️ **Nick nad głową** z kolorem i prefiksem drużyny, przygaszony przy kucaniu, z obsługą ukrytych nicków i niewidzialności.
@@ -187,6 +188,7 @@ Najważniejsze opcje `plugins/McModels/config.yml` (brakujące klucze dopisują 
 | `player-model.force-resource-pack` | `false` | Wymuszenie paczki zasobów |
 | `player-model.nametags` | `true` | Nick nad głową modelu |
 | `player-model.held-items` | `true` | Przedmioty w dłoniach modelu |
+| `player-model.armor` | `true` | Noszona zbroja rysowana na modelu |
 | `player-model.idle-sway` | `false` | Kołysanie rąk w spoczynku (bardziej „żywy” wygląd kosztem ok. 40 aktualizacji/s na stojący model) |
 | `menu.custom-gui` | `true` | Własne GUI menu z paczki zasobów (gracze bez paczki zawsze widzą klasyczne menu) |
 
@@ -255,6 +257,7 @@ Gotowy plik: `build/libs/McModels.jar`.
 
 ## Ograniczenia
 
+- Na modelu nie widać ozdób zbroi (armor trims), elytry ani głów i dyni noszonych na głowie.
 - Gracz musi przyjąć paczkę zasobów, żeby widzieć modele 3D.
 - W widoku F5 właściciela przedmiot w dłoni rysuje jego własna gra; plugin dopasowuje do niego rękę modelu (patrz [Przedmiot w dłoni](#przedmiot-w-dłoni)).
 - Z shaderami (Iris, OptiFine) gra nie używa shadera z paczki pluginu, który chowa własny model gracza w widoku pierwszoosobowym. Model działa normalnie dla innych graczy i w F5, ale w pierwszej osobie kamera może zahaczać o wnętrze głowy modelu.

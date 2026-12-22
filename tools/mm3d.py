@@ -219,7 +219,7 @@ class Model:
         self.tw, self.th = tw, th
         self.img = Image.new("RGBA", (tw, th), CLEAR)
         self.sky = [0] * tw
-        self.parts, self.anims = [], []
+        self.parts, self.anims, self.armor_fit = [], [], []
         self.cur = None
         self.ncubes = 0
 
@@ -238,6 +238,11 @@ class Model:
                 self.cur = p
                 return self
         raise KeyError(name)
+
+    def armor(self, piece, part, frm, to):
+        """Wlasne wymiary elementu zbroi (helmet, chest, arm_*, waist, leg_*, boot_*); bez tego dobiera je plugin."""
+        self.armor_fit.append({"piece": piece, "part": part, "from": [float(v) for v in frm], "to": [float(v) for v in to]})
+        return self
 
     def _alloc(self, w, h):
         best_x, best_y = 0, None
@@ -354,6 +359,8 @@ class Model:
     def spec(self):
         s = {"format": 1, "name": self.name, "scale": self.scale,
              "textures": [{"name": "tex.png", "width": self.tw, "height": self.th}], "parts": self.parts}
+        if self.armor_fit:
+            s["armor"] = self.armor_fit
         if self.anims:
             s["animations"] = self.anims
         return s

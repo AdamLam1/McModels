@@ -36,6 +36,8 @@ player-model:
   nametags: true
   # Przedmioty trzymane w dloniach modelu (widoczne dla innych graczy).
   held-items: true
+  # Zbroja noszona przez gracza rysowana na modelu, dopasowana do jego ksztaltu. false = model bez zbroi.
+  armor: true
   # Lekkie kolysanie rak w spoczynku (jak u gracza w grze). Domyslnie wylaczone: stojacy model nie wysyla
   # wtedy zadnych aktualizacji encji. Wlaczone = bardziej "zywy" wyglad, ok. 40 aktualizacji/s na model i widza.
   idle-sway: false

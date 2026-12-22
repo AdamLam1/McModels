@@ -56,6 +56,12 @@ void main() {
         color = vec4(1.0, 1.0, 1.0, Color.a);
     }
 
+    // McModels: skorzana zbroja we wlasnej kopii zachowuje kolor farby, a znacznik ma w dolnych 4 bitach skladowych.
+    if ((code.r & 15) == 13 && (code.g & 15) == 6 && (code.b & 15) == 11) {
+        mcOwnCopy = 1.0;
+        mcCamDist = length((ModelViewMat * vec4(Position, 1.0)).xyz);
+    }
+
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
 
     #ifndef OIT_ALPHA_ONLY

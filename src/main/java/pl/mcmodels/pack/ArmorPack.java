@@ -1,0 +1,169 @@
+package pl.mcmodels.pack;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import net.kyori.adventure.key.Key;
+import pl.mcmodels.catalog.ModelSpec;
+import pl.mcmodels.catalog.ModelSpec.ArmorPiece;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * Modele zbroi w paczce zasobow: szescian 16x16x16 px na kazdy element i material. Tekstury pochodza z gry gracza
+ * (assets/minecraft/textures/entity/equipment), wiec paczka ich nie kopiuje, a zbroja pasuje do paczki tekstur gracza.
+ */
+public final class ArmorPack {
+    /** Materialy = nazwy wygladu zbroi w grze (equippable asset_id). */
+    public static final List<String> MATERIALS = List.of(
+            "leather", "chainmail", "iron", "gold", "copper", "diamond", "netherite", "turtle_scute");
+    /** Wyglad zbroi bez zadnej warstwy: nic nie rysuje na postaci. */
+    public static final Key HIDDEN_ASSET = Key.key("mcmodels", "hidden");
+    public static final int DEFAULT_LEATHER = 0xA06540;
+
+    /** Kolor skory we wlasnej kopii ma w dolnych 4 bitach skladowych znacznik rozpoznawany przez item.vsh. */
+    private static final int OWN_MARK = 0x0D060B;
+
+    private ArmorPack() {}
+
+    public static int ownLeatherColor(int rgb) {
+        return (rgb & 0xF0F0F0) | OWN_MARK;
+    }
+
+    public static boolean available(String material, ArmorPiece piece) {
+        return MATERIALS.contains(material) && (!material.equals("turtle_scute") || piece == ArmorPiece.HELMET);
+    }
+
+    public static String itemModel(String material, ArmorPiece piece, boolean own) {
+        return (own ? "armort_" : "armor_") + material + "_" + piece.key();
+    }
+
+    /** Pliki paczki: sciezka -> JSON. */
+    static Map<String, String> files() {
+        Map<String, String> out = new TreeMap<>();
+        JsonArray sources = new JsonArray();
+        for (String material : MATERIALS) {
+            for (boolean legs : new boolean[]{false, true}) {
+                if (legs && material.equals("turtle_scute")) continue;
+                sources.add(atlasSource(texture(material, legs)));
+                if (material.equals("leather")) sources.add(atlasSource(texture("leather_overlay", legs)));
+            }
+            for (ArmorPiece piece : ArmorPiece.values()) {
+                if (!available(material, piece)) continue;
+                boolean leather = material.equals("leather");
+                String path = material + "_" + piece.key();
+                out.put("assets/mcmodels/models/armor/" + path + ".json", model(material, piece, leather).toString());
+                for (boolean own : new boolean[]{false, true}) {
+                    out.put("assets/mcmodels/items/" + itemModel(material, piece, own) + ".json",
+                            definition("mcmodels:armor/" + path, leather, own).toString());
+                }
+            }
+        }
+        JsonObject atlas = new JsonObject();
+        atlas.add("sources", sources);
+        // atlasy z paczek sa laczone z atlasem gry
+        out.put("assets/minecraft/atlases/items.json", atlas.toString());
+        out.put("assets/mcmodels/equipment/hidden.json", "{\"layers\":{}}");
+        return out;
+    }
+
+    private static String texture(String name, boolean legs) {
+        return "minecraft:entity/equipment/" + (legs ? "humanoid_leggings/" : "humanoid/") + name;
+    }
+
+    private static JsonObject atlasSource(String texture) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "minecraft:single");
+        o.addProperty("resource", texture);
+        return o;
+    }
+
+    private static JsonObject definition(String model, boolean leather, boolean own) {
+        JsonArray tints = new JsonArray();
+        JsonObject first = new JsonObject();
+        if (leather) {
+            first.addProperty("type", "minecraft:dye");
+            first.addProperty("default", 0xFF000000 | (own ? ownLeatherColor(DEFAULT_LEATHER) : DEFAULT_LEATHER));
+        } else {
+            first = constant(own);
+        }
+        tints.add(first);
+        tints.add(constant(own));
+        JsonObject m = new JsonObject();
+        m.addProperty("type", "minecraft:model");
+        m.addProperty("model", model);
+        m.add("tints", tints);
+        JsonObject root = new JsonObject();
+        root.add("model", m);
+        return root;
+    }
+
+    private static JsonObject constant(boolean own) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "minecraft:constant");
+        o.addProperty("value", own ? ResourcePackBuilder.OWN_COPY_TINT : 0xFFFFFFFF);
+        return o;
+    }
+
+    private static JsonObject model(String material, ArmorPiece piece, boolean leather) {
+        JsonObject root = new JsonObject();
+        root.addProperty("ambientocclusion", false);
+        JsonObject tex = new JsonObject();
+        boolean legs = piece.leggings();
+        tex.addProperty("0", texture(material, legs));
+        tex.addProperty("particle", texture(material, legs));
+        if (leather) tex.addProperty("1", texture("leather_overlay", legs));
+        root.add("textures", tex);
+        JsonArray elements = new JsonArray();
+        elements.add(element(piece, 0, 0f));
+        if (leather) elements.add(element(piece, 1, 0.03f));
+        root.add("elements", elements);
+        return root;
+    }
+
+    private static JsonObject element(ArmorPiece p, int layer, float grow) {
+        // uklad UV jak w pudelkach modelu gracza (tekstura 64x32); z bokow brany jest tylko widoczny pas wierszy
+        float u = p.u, v = p.v, w = p.w, d = p.d, r0 = v + d + p.rowFrom, r1 = v + d + p.rowTo;
+        Map<String, float[]> uv = new LinkedHashMap<>();
+        // uklad modelu: +X = prawa strona postaci, przod = -Z
+        uv.put("east", new float[]{u, r0, u + d, r1});
+        uv.put("north", new float[]{u + d, r0, u + d + w, r1});
+        uv.put("west", new float[]{u + d + w, r0, u + 2 * d + w, r1});
+        uv.put("south", new float[]{u + 2 * d + w, r0, u + 2 * d + 2 * w, r1});
+        if (p.rowFrom == 0) uv.put("up", new float[]{u + d, v, u + d + w, v + d});
+        if (p.rowTo == p.h) uv.put("down", new float[]{u + d + w, v, u + d + 2 * w, v + d});
+        JsonObject faces = new JsonObject();
+        for (Map.Entry<String, float[]> e : uv.entrySet()) {
+            String name = e.getKey();
+            float[] t = e.getValue().clone();
+            if (p.mirror) {
+                // lewa konczyna to odbicie prawej
+                if (name.equals("east")) t = uv.get("west").clone();
+                else if (name.equals("west")) t = uv.get("east").clone();
+                float x = t[0];
+                t[0] = t[2];
+                t[2] = x;
+            }
+            JsonObject f = new JsonObject();
+            f.add("uv", ModelSpec.floats(new float[]{t[0] / 4f, t[1] / 2f, t[2] / 4f, t[3] / 2f}));
+            f.addProperty("texture", "#" + layer);
+            f.addProperty("tintindex", layer);
+            // renderer ItemDisplay obraca model o 180 stopni wokol Y (patrz ResourcePackBuilder#cubeElement)
+            switch (name) {
+                case "north" -> name = "south";
+                case "south" -> name = "north";
+                case "east" -> name = "west";
+                case "west" -> name = "east";
+                default -> f.addProperty("rotation", 180);
+            }
+            faces.add(name, f);
+        }
+        JsonObject o = new JsonObject();
+        o.add("from", ModelSpec.floats(new float[]{-grow, -grow, -grow}));
+        o.add("to", ModelSpec.floats(new float[]{16f + grow, 16f + grow, 16f + grow}));
+        o.add("faces", faces);
+        return o;
+    }
+}

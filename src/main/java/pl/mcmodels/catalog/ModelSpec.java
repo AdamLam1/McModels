@@ -27,6 +27,55 @@ public final class ModelSpec {
     public List<Part> parts = new ArrayList<>();
     /** Animacje z Blockbench (opcjonalne). */
     public List<ModelAnimation> animations = new ArrayList<>();
+    /** Wlasne wymiary elementow zbroi (opcjonalne); bez nich zbroja dopasowuje sie sama. */
+    public List<Armor> armor = new ArrayList<>();
+
+    /** Element zbroi: polozenie na teksturze zbroi 64x32 (pudelko u, v, w x h x d i widoczny pas wierszy). */
+    public enum ArmorPiece {
+        HELMET(0, 0, 0, 8, 8, 8, 0, 8, false),
+        CHEST(1, 16, 16, 8, 12, 4, 0, 12, false),
+        ARM_RIGHT(1, 40, 16, 4, 12, 4, 0, 7, false),
+        ARM_LEFT(1, 40, 16, 4, 12, 4, 0, 7, true),
+        WAIST(2, 16, 16, 8, 12, 4, 7, 12, false),
+        LEG_RIGHT(2, 0, 16, 4, 12, 4, 0, 9, false),
+        LEG_LEFT(2, 0, 16, 4, 12, 4, 0, 9, true),
+        BOOT_RIGHT(3, 0, 16, 4, 12, 4, 6, 12, false),
+        BOOT_LEFT(3, 0, 16, 4, 12, 4, 6, 12, true);
+
+        /** 0 = helm, 1 = napiersnik, 2 = spodnie, 3 = buty. */
+        public final int slot;
+        public final int u, v, w, h, d, rowFrom, rowTo;
+        public final boolean mirror;
+
+        ArmorPiece(int slot, int u, int v, int w, int h, int d, int rowFrom, int rowTo, boolean mirror) {
+            this.slot = slot;
+            this.u = u;
+            this.v = v;
+            this.w = w;
+            this.h = h;
+            this.d = d;
+            this.rowFrom = rowFrom;
+            this.rowTo = rowTo;
+            this.mirror = mirror;
+        }
+
+        public String key() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        /** Spodnie maja w grze osobna teksture. */
+        public boolean leggings() {
+            return slot == 2;
+        }
+    }
+
+    public static final class Armor {
+        public ArmorPiece piece;
+        /** Nazwa czesci modelu, z ktora element sie porusza. */
+        public String part;
+        public float[] from = {0, 0, 0};
+        public float[] to = {0, 0, 0};
+    }
 
     public static final class Texture {
         public String name = "tex.png";
@@ -147,6 +196,18 @@ public final class ModelSpec {
             parts.add(po);
         }
         root.add("parts", parts);
+        if (!spec.armor.isEmpty()) {
+            JsonArray armor = new JsonArray();
+            for (Armor a : spec.armor) {
+                JsonObject o = new JsonObject();
+                o.addProperty("piece", a.piece.key());
+                o.addProperty("part", a.part);
+                o.add("from", floats(a.from));
+                o.add("to", floats(a.to));
+                armor.add(o);
+            }
+            root.add("armor", armor);
+        }
         if (!spec.animations.isEmpty()) {
             JsonArray anims = new JsonArray();
             for (ModelAnimation a : spec.animations) anims.add(a.toJson());
@@ -206,6 +267,21 @@ public final class ModelSpec {
                     p.cubes.add(c);
                 }
                 spec.parts.add(p);
+            }
+        }
+        if (root.has("armor") && root.get("armor").isJsonArray()) {
+            for (JsonElement ae : root.getAsJsonArray("armor")) {
+                try {
+                    JsonObject o = ae.getAsJsonObject();
+                    Armor a = new Armor();
+                    a.piece = ArmorPiece.valueOf(str(o, "piece", "").toUpperCase(Locale.ROOT));
+                    a.part = str(o, "part", "");
+                    a.from = floats(o.getAsJsonArray("from"), 3);
+                    a.to = floats(o.getAsJsonArray("to"), 3);
+                    spec.armor.add(a);
+                } catch (RuntimeException ignored) {
+                    // uszkodzony wpis - element dopasuje sie automatycznie
+                }
             }
         }
         if (root.has("animations") && root.get("animations").isJsonArray()) {

@@ -66,6 +66,12 @@ public final class PlayerDisplayManager {
     private static final float PI = (float) Math.PI;
     private static final int VISIBILITY_INTERVAL = 10;
     private static final int RANGE_HYSTERESIS = 8;
+    /** Najnizsza wysokosc dloni z przedmiotem (px nad ziemia). */
+    private static final float HOLD_HEIGHT = 12.5f;
+    /** Reka dluzsza niz ta (px) jest unoszona, gdy trzyma przedmiot. */
+    private static final float LONG_ARM = 14f;
+    /** Co ile tickow ponawiac ukrycie zwyklej zbroi u wlasciciela (gra moze ja przywrocic, odswiezajac ekwipunek). */
+    private static final int ARMOR_RESEND = 20;
 
     // role czesci (indeksy tablic katow 0..5)
     private static final int HEAD = 0, BODY = 1, ARM_R = 2, ARM_L = 3, LEG_R = 4, LEG_L = 5, ITEM_R = 6, ITEM_L = 7, STATIC = 8;
@@ -90,12 +96,17 @@ public final class PlayerDisplayManager {
     private final Map<UUID, Integer> selfFlags = new HashMap<>();
     private final Set<UUID> selfResend = new HashSet<>();
     private final Map<UUID, Long> lastRespawn = new HashMap<>();
+    /** Wlasciciele, ktorym ukryto zwykla zbroje (tylko u nich), bo widza ja na swoim modelu. */
+    private final Map<UUID, HiddenArmor> armorHidden = new HashMap<>();
+    /** Znacznik kopii zbroi bez wygladu wyslanej do klienta wlasciciela. */
+    private final NamespacedKey armorMark;
     private long ticks;
 
     public PlayerDisplayManager(McModelsPlugin plugin, Settings settings, CatalogManager catalog) {
         this.plugin = plugin;
         this.settings = settings;
         this.catalog = catalog;
+        this.armorMark = new NamespacedKey(plugin, "hidden_armor");
     }
 
     // ------------------------------------------------------------ szkielet modelu
@@ -119,6 +130,9 @@ public final class PlayerDisplayManager {
         final int[] armSide;
         /** Punkt chwytu przedmiotu w ukladzie modelu (grupa item_* albo koniec reki); null = brak reki. */
         final float[] gripR, gripL;
+        /** O ile (radiany) uniesc reke trzymajaca przedmiot, zeby przy dlugich rekach nie wlokl sie po ziemi. */
+        final float liftR, liftL;
+        final List<ArmorFit.Fitted> armor;
         final List<AnimEntry> anims = new ArrayList<>();
         /** [rodzaj animacji][rola 0..5] - kodowa animacja tego rodzaju jest zastapiona animacja z Blockbench. */
         final boolean[][] suppress = new boolean[ModelAnimation.Kind.values().length][6];
@@ -197,6 +211,9 @@ public final class PlayerDisplayManager {
             }
             gripR = armR < 0 ? null : (itemR >= 0 ? pivot[itemR] : handR);
             gripL = armL < 0 ? null : (itemL >= 0 ? pivot[itemL] : handL);
+            liftR = holdLift(armR, gripR);
+            liftL = holdLift(armL, gripL);
+            armor = ArmorFit.fit(spec, head, body, armR, armL, find(LEG_R, false), find(LEG_L, false));
             // animacje z Blockbench
             for (ModelAnimation a : spec.animations) {
                 ModelAnimation.Kind kind = a.kind();
@@ -229,6 +246,13 @@ public final class PlayerDisplayManager {
                 if (parent[i] < 0 && !spec.parts.get(i).cubes.isEmpty()) return i;
             }
             return first;
+        }
+
+        private float holdLift(int arm, float[] grip) {
+            if (arm < 0) return 0f;
+            float len = pivot[arm][1] - grip[1];
+            if (len < LONG_ARM || grip[1] >= HOLD_HEIGHT) return 0f;
+            return (float) Math.acos(clamp((pivot[arm][1] - HOLD_HEIGHT) / len, 0.5f, 1f));
         }
 
         /** Domyslny punkt chwytu: dolny koniec reki, przy przedniej scianie (jak w modelu gracza). */
@@ -283,6 +307,9 @@ public final class PlayerDisplayManager {
         final Rig rig;
         final List<ResourcePackBuilder.RenderPart> renderParts;
         final List<PartState> parts = new ArrayList<>();
+        /** Elementy noszonej zbroi (encje istnieja tylko dla zajetych slotow). */
+        final List<ArmorState> armor = new ArrayList<>();
+        final ArmorItems.Look[] looks = new ArmorItems.Look[4];
         ItemDisplay rightItem;
         ItemDisplay leftItem;
         TextDisplay nametag;
@@ -340,6 +367,10 @@ public final class PlayerDisplayManager {
                 out.add(ps.display);
                 out.add(ps.own);
             }
+            for (ArmorState as : armor) {
+                out.add(as.display);
+                out.add(as.own);
+            }
             if (rightItem != null) out.add(rightItem);
             if (leftItem != null) out.add(leftItem);
             if (nametag != null) out.add(nametag);
@@ -369,6 +400,26 @@ public final class PlayerDisplayManager {
             this.own = own;
             this.renderIndex = renderIndex;
             this.shift = new Vector3f(shift[0], shift[1], shift[2]);
+        }
+    }
+
+    /** Element zbroi na modelu; kopie jak w {@link PartState}. */
+    private static final class ArmorState {
+        final ArmorFit.Fitted fit;
+        final ItemDisplay display, own;
+        final Vector3f center;
+        /** Rozmiar elementu wzgledem szescianu 16 px z paczki. */
+        final Vector3f size;
+        final Matrix4f lastMat = new Matrix4f().zero();
+        final Matrix4f lastOwnMat = new Matrix4f().zero();
+
+        ArmorState(ArmorFit.Fitted fit, ItemDisplay display, ItemDisplay own) {
+            this.fit = fit;
+            this.display = display;
+            this.own = own;
+            float[] a = fit.from(), b = fit.to();
+            center = new Vector3f((a[0] + b[0]) / 2f, (a[1] + b[1]) / 2f, (a[2] + b[2]) / 2f);
+            size = new Vector3f(b[0] - a[0], b[1] - a[1], b[2] - a[2]).div(16f);
         }
     }
 
@@ -515,6 +566,10 @@ public final class PlayerDisplayManager {
                     setShown(viewer, ps.display, false);
                     setShown(viewer, ps.own, ownVisible);
                 }
+                for (ArmorState as : ownAm.armor) {
+                    setShown(viewer, as.display, false);
+                    setShown(viewer, as.own, ownVisible);
+                }
                 // wlasny przedmiot w dloni i nick rysuje dla wlasciciela klient Minecrafta
                 setShown(viewer, ownAm.rightItem, false);
                 setShown(viewer, ownAm.leftItem, false);
@@ -535,16 +590,22 @@ public final class PlayerDisplayManager {
                 boolean hiddenFromViewer = isInvisible(target) && !friendlyCanSee(viewer, target);
                 boolean modelVisible = near && alive && !hiddenFromViewer;
                 boolean itemsVisible = near && alive && settings.heldItems;
+                // jak w grze: zbroja niewidzialnego gracza pozostaje widoczna
+                boolean armorVisible = near && alive;
                 boolean nameVisible = near && alive && settings.nametags && !hiddenFromViewer
                         && target.getPassengers().isEmpty() && teamAllowsName(viewer, target);
                 for (PartState ps : am.parts) {
                     setShown(viewer, ps.display, modelVisible);
                     setShown(viewer, ps.own, false);
                 }
+                for (ArmorState as : am.armor) {
+                    setShown(viewer, as.display, armorVisible);
+                    setShown(viewer, as.own, false);
+                }
                 setShown(viewer, am.rightItem, itemsVisible);
                 setShown(viewer, am.leftItem, itemsVisible);
                 setShown(viewer, am.nametag, nameVisible);
-                if (modelVisible || itemsVisible || nameVisible) am.viewers++;
+                if (modelVisible || itemsVisible || nameVisible || (armorVisible && !am.armor.isEmpty())) am.viewers++;
             }
         }
     }
@@ -698,6 +759,8 @@ public final class PlayerDisplayManager {
         ActiveModel am = active.remove(uuid);
         if (am == null) return;
         for (Entity e : am.entities()) dropDisplay(e);
+        Player owner = Bukkit.getPlayer(uuid);
+        if (owner != null && owner.isOnline()) syncOwnArmor(owner, false);
         for (Set<UUID> set : inRange.values()) set.remove(uuid);
     }
 
@@ -710,6 +773,7 @@ public final class PlayerDisplayManager {
         selfHidden.remove(uuid);
         selfFlags.remove(uuid);
         selfResend.remove(uuid);
+        armorHidden.remove(uuid);
         lastRespawn.remove(uuid);
         int playerEntityId = player.getEntityId();
         for (Map<Integer, Entity> map : hiddenByViewer.values()) map.remove(playerEntityId);
@@ -867,6 +931,14 @@ public final class PlayerDisplayManager {
             }
             updatePose(p, am, false);
         }
+        if (armorDirty) {
+            armorDirty = false;
+            refreshVisibility();
+        }
+        for (ActiveModel am : active.values()) {
+            Player p = Bukkit.getPlayer(am.owner);
+            if (p != null) syncOwnArmor(p, settings.armor && am.ownerSees);
+        }
     }
 
     private static boolean allValid(ActiveModel am) {
@@ -939,8 +1011,7 @@ public final class PlayerDisplayManager {
         float attack = am.swinging ? am.swingTick / (float) am.swingDuration : 0f;
 
         if (Float.isNaN(am.bodyYaw) || riding || sleeping) am.bodyYaw = player.getBodyYaw();
-        else if (teleported) am.bodyYaw = base.getYaw();
-        else am.bodyYaw = turnBody(am.bodyYaw, base.getYaw(), dx, dz, attack > 0f, player.isBlocking());
+        else am.bodyYaw = turnBody(am.bodyYaw, base.getYaw(), teleported ? 0 : dx, teleported ? 0 : dz, attack > 0f, player.isBlocking());
         float bodyYaw = am.bodyYaw;
         float netHeadYaw = wrapDegrees(base.getYaw() - bodyYaw);
         float pitch = base.getPitch();
@@ -1056,6 +1127,11 @@ public final class PlayerDisplayManager {
             poseArm(vr, true, rightPose, hx, hy, crouch, useTicks, using);
             poseArm(vr, false, leftPose, hx, hy, crouch, useTicks, using);
         }
+
+        float liftR = rightPose == ArmPose.ITEM && rig.liftR > 0f ? Math.max(0f, rig.liftR - PI / 10f) + 0.35f * am.sneak : 0f;
+        float liftL = leftPose == ArmPose.ITEM && rig.liftL > 0f ? Math.max(0f, rig.liftL - PI / 10f) + 0.35f * am.sneak : 0f;
+        vr[ARM_R][0] -= liftR;
+        vr[ARM_L][0] -= liftL;
 
         // zamach reki (setupAttackAnimation)
         float bodyTwist = 0f;
@@ -1219,6 +1295,7 @@ public final class PlayerDisplayManager {
         }
         boolean scaleChanged = am.lastScale != scalePx;
         am.lastScale = scalePx;
+        updateArmor(player, am);
         Vector3f tmpV = new Vector3f();
         int others = am.viewers;
         // encje bez widzow i tak co sekunde przesuwamy za graczem (bez pakietow), aby nie zostaly w starym chunku
@@ -1237,6 +1314,9 @@ public final class PlayerDisplayManager {
             if (rs != null && !rs.getType().isAir()) ownR = ownShift(rig.gripR, 1f, vf, rb, k);
             if (ls != null && !ls.getType().isAir()) ownL = ownShift(rig.gripL, -1f, vf, rb, k);
         }
+        // wlasciciel widzi swoj przedmiot przy dloni zwyklej postaci, wiec w jego kopii dluga reka nie jest uniesiona
+        Matrix4f ownArmR = am.ownerSees && liftR > 0f ? unlifted(rig, rig.armR, nf, root, cBody, vr[ARM_R], vo[ARM_R], liftR) : null;
+        Matrix4f ownArmL = am.ownerSees && liftL > 0f ? unlifted(rig, rig.armL, nf, root, cBody, vr[ARM_L], vo[ARM_L], liftL) : null;
         for (PartState ps : am.parts) {
             int i = ps.partIndex;
             float[] pv = rig.pivot[i];
@@ -1246,8 +1326,37 @@ public final class PlayerDisplayManager {
             // kazda kopia tylko wtedy, gdy ktos ja widzi; niewidoczna dogoni stan, gdy pojawi sie widz
             syncPart(ps.display, ps.lastMat, target, mat, others, force || scaleChanged, keepUp, slowTick);
             Vector3f os = rig.armSide[i] == 1 ? ownR : rig.armSide[i] == 2 ? ownL : null;
-            Location ownTarget = os == null ? target : target.clone().add(os.x, os.y, os.z);
-            syncPart(ps.own, ps.lastOwnMat, ownTarget, mat, am.ownerSees ? 1 : 0, force || scaleChanged, keepUp, slowTick);
+            Matrix4f oa = rig.armSide[i] == 1 ? ownArmR : rig.armSide[i] == 2 ? ownArmL : null;
+            Matrix4f ownMat = mat;
+            Location ownTarget = target;
+            if (oa != null) {
+                Matrix4f og = new Matrix4f(oa).mul(nf[i]);
+                og.transformPosition(tmpV.set(pv[0] - ps.shift.x, pv[1] - ps.shift.y, pv[2] - ps.shift.z));
+                ownTarget = new Location(world, base.getX() + tmpV.x * k, base.getY() + tmpV.y * k, base.getZ() + tmpV.z * k);
+                ownMat = new Matrix4f().set3x3(og).scale(scalePx);
+            }
+            if (os != null) ownTarget = ownTarget.clone().add(os.x, os.y, os.z);
+            syncPart(ps.own, ps.lastOwnMat, ownTarget, ownMat, am.ownerSees ? 1 : 0, force || scaleChanged, keepUp, slowTick);
+        }
+
+        for (ArmorState as : am.armor) {
+            int i = as.fit.part();
+            Vector3f c = g[i].transformPosition(tmpV.set(as.center));
+            Location target = new Location(world, base.getX() + c.x * k, base.getY() + c.y * k, base.getZ() + c.z * k);
+            Vector3f s = g[i].getScale(new Vector3f()).mul(as.size).mul(scalePx);
+            Quaternionf q = g[i].getNormalizedRotation(new Quaternionf());
+            syncArmor(as.display, as.lastMat, target, q, s, others, force || scaleChanged, keepUp, slowTick);
+            Vector3f os = rig.armSide[i] == 1 ? ownR : rig.armSide[i] == 2 ? ownL : null;
+            Matrix4f oa = rig.armSide[i] == 1 ? ownArmR : rig.armSide[i] == 2 ? ownArmL : null;
+            Location ownTarget = target;
+            if (oa != null) {
+                Matrix4f og = new Matrix4f(oa).mul(nf[i]);
+                og.transformPosition(tmpV.set(as.center));
+                ownTarget = new Location(world, base.getX() + tmpV.x * k, base.getY() + tmpV.y * k, base.getZ() + tmpV.z * k);
+                q = og.getNormalizedRotation(new Quaternionf());
+            }
+            if (os != null) ownTarget = ownTarget.clone().add(os.x, os.y, os.z);
+            syncArmor(as.own, as.lastOwnMat, ownTarget, q, s, am.ownerSees ? 1 : 0, force || scaleChanged, keepUp, slowTick);
         }
 
         // --- oswietlenie jak w grze: cala postac swieci swiatlem z miejsca gracza, a nie z pozycji kazdej czesci
@@ -1271,8 +1380,8 @@ public final class PlayerDisplayManager {
             ItemStack leftStack = rightMain ? offStack : mainStack;
             am.lastRight = updateHeldItem(am.rightItem, rightStack, am.lastRight);
             am.lastLeft = updateHeldItem(am.leftItem, leftStack, am.lastLeft);
-            placeHeldItem(am, am.rightItem, true, g, root, cBody, base, k, itemScale, force, slowTick);
-            placeHeldItem(am, am.leftItem, false, g, root, cBody, base, k, itemScale, force, slowTick);
+            placeHeldItem(am, am.rightItem, true, g, root, cBody, vr, vo, base, k, itemScale, force, slowTick);
+            placeHeldItem(am, am.leftItem, false, g, root, cBody, vr, vo, base, k, itemScale, force, slowTick);
         }
 
         // --- nick nad glowa (tylko dla innych graczy)
@@ -1315,6 +1424,10 @@ public final class PlayerDisplayManager {
             if (ps.display != null && ps.display.isValid()) ps.display.setBrightness(br);
             if (ps.own != null && ps.own.isValid()) ps.own.setBrightness(br);
         }
+        for (ArmorState as : am.armor) {
+            if (as.display.isValid()) as.display.setBrightness(br);
+            if (as.own.isValid()) as.own.setBrightness(br);
+        }
         if (am.rightItem != null && am.rightItem.isValid()) am.rightItem.setBrightness(br);
         if (am.leftItem != null && am.leftItem.isValid()) am.leftItem.setBrightness(br);
     }
@@ -1324,9 +1437,18 @@ public final class PlayerDisplayManager {
         return rig.suppress[kind.ordinal()];
     }
 
+    /** Uklad reki bez uniesienia {@link Rig#holdLift} (mnozony z lewej przez uklad czesci reki). */
+    private static Matrix4f unlifted(Rig rig, int arm, Matrix4f[] nf, Matrix4f root, Matrix4f cBody, float[] rot, float[] off, float lift) {
+        float[] pv = rig.pivot[arm];
+        Vector3f p = nf[arm].transformPosition(new Vector3f(pv[0], pv[1], pv[2]));
+        Matrix4f m = new Matrix4f(root);
+        if (cBody != null) m.mul(cBody);
+        return m.mul(around(p, new float[]{rot[0] + lift, rot[1], rot[2]}, off, rig.h));
+    }
+
     /** Uklad przedmiotu w dloni: grupa item_right/item_left z Blockbench albo koniec reki. */
     private void placeHeldItem(ActiveModel am, ItemDisplay disp, boolean right, Matrix4f[] g, Matrix4f root, Matrix4f cBody,
-                               Location base, float k, float itemScale, boolean force, boolean slowTick) {
+                               float[][] vr, float[][] vo, Location base, float k, float itemScale, boolean force, boolean slowTick) {
         if (disp == null || !disp.isValid()) return;
         Rig rig = am.rig;
         int item = right ? rig.itemR : rig.itemL;
@@ -1340,11 +1462,13 @@ public final class PlayerDisplayManager {
             frame = g[arm];
             anchor = right ? rig.handR : rig.handL;
         } else {
-            // model bez rak: przy boku postaci
+            // model bez rak: przedmiot unosi sie obok postaci i porusza tak, jakby trzymala go reka gracza
+            int r = right ? ARM_R : ARM_L;
+            float side = right ? 1f : -1f, h = rig.h;
             frame = new Matrix4f(root);
             if (cBody != null) frame.mul(cBody);
-            float side = right ? 1f : -1f;
-            anchor = new float[]{side * 6f * rig.h, 12f * rig.h, -2f * rig.h};
+            frame.mul(around(new Vector3f(side * 7f * h, 22f * h, 0f), vr[r], vo[r], h));
+            anchor = new float[]{side * 8f * h, 12f * h, -2f * h};
         }
         Vector3f p = frame.transformPosition(new Vector3f(anchor[0], anchor[1], anchor[2]));
         moveDisplaySmooth(disp, new Location(base.getWorld(), base.getX() + p.x * k, base.getY() + p.y * k, base.getZ() + p.z * k), force, slowTick);
@@ -1615,6 +1739,124 @@ public final class PlayerDisplayManager {
         moveDisplay(disp, target, force);
         sendMatrix(disp, last, mat, force, slowTick);
         currentRecipients = 1;
+    }
+
+    /**
+     * Jak syncPart, ale obrot i skala ida osobno: skala zbroi rozni sie na kazdej osi, a macierz klient
+     * rozklada za kazdym razem inaczej, przez co element krecilby sie miedzy klatkami.
+     */
+    private static void syncArmor(ItemDisplay disp, Matrix4f last, Location target, Quaternionf rot, Vector3f scale, int recipients,
+                                  boolean force, boolean keepUp, boolean slowTick) {
+        currentRecipients = Math.max(0, recipients);
+        if (recipients <= 0) {
+            last.zero();
+            if (keepUp) moveDisplay(disp, target, false);
+        } else if (disp.isValid()) {
+            moveDisplay(disp, target, force);
+            Matrix4f mat = new Matrix4f().rotation(rot).scale(scale);
+            float d = maxDiff(mat, last);
+            boolean fast = force || d > SLOW_EPS;
+            if (fast || (d > 1e-4f && slowTick)) {
+                int interp = fast ? 1 : SLOW_TICKS;
+                if (disp.getInterpolationDuration() != interp) disp.setInterpolationDuration(interp);
+                last.set(mat);
+                disp.setTransformation(new org.bukkit.util.Transformation(new Vector3f(), rot, scale, new Quaternionf()));
+                disp.setInterpolationDelay(0);
+                updateCounter += currentRecipients;
+            }
+        }
+        currentRecipients = 1;
+    }
+
+    // ------------------------------------------------------------ zbroja
+
+    /** Tworzy, zmienia i usuwa elementy zbroi zgodnie z tym, co gracz ma na sobie. */
+    private void updateArmor(Player player, ActiveModel am) {
+        boolean changed = false;
+        for (int slot = 0; slot < 4; slot++) {
+            ArmorItems.Look look = settings.armor ? ArmorItems.look(ArmorItems.worn(player, slot), slot) : null;
+            ArmorItems.Look before = am.looks[slot];
+            if (java.util.Objects.equals(look, before)) continue;
+            am.looks[slot] = look;
+            final int s = slot;
+            if (look != null && before != null && look.material().equals("turtle_scute") == before.material().equals("turtle_scute")) {
+                // ten sam zestaw elementow, inny material
+                for (ArmorState as : am.armor) {
+                    if (as.fit.piece().slot != s) continue;
+                    as.display.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), false));
+                    as.own.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), true));
+                }
+                continue;
+            }
+            changed = true;
+            am.armor.removeIf(as -> {
+                if (as.fit.piece().slot != s) return false;
+                dropDisplay(as.display);
+                dropDisplay(as.own);
+                return true;
+            });
+            if (look == null) continue;
+            for (ArmorFit.Fitted f : am.rig.armor) {
+                if (f.piece().slot != s || !pl.mcmodels.pack.ArmorPack.available(look.material(), f.piece())) continue;
+                Location loc = player.getLocation();
+                am.armor.add(new ArmorState(f,
+                        spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), false)),
+                        spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), true))));
+            }
+        }
+        if (changed) {
+            am.lastLight = -1; // nowe encje potrzebuja oswietlenia
+            armorDirty = true;
+        }
+    }
+
+    /** Pojawily sie lub zniknely encje zbroi - trzeba je pokazac widzom. */
+    private boolean armorDirty;
+
+    private static final class HiddenArmor {
+        final ItemStack[] sent = new ItemStack[4];
+        /** Ile kolejnych tickow wysylac jeszcze raz (serwer moze odeslac oryginal w tym samym ticku). */
+        final int[] resend = new int[4];
+    }
+
+    /** Klient wlasciciela dostaje swoja zbroje bez wygladu na postaci, bo widzi ja na modelu. */
+    private void syncOwnArmor(Player player, boolean hide) {
+        UUID uuid = player.getUniqueId();
+        HiddenArmor ha = armorHidden.get(uuid);
+        if (ha == null) {
+            if (!hide) return;
+            armorHidden.put(uuid, ha = new HiddenArmor());
+        }
+        boolean periodic = (ticks + uuid.hashCode()) % ARMOR_RESEND == 0;
+        for (int slot = 0; slot < 4; slot++) {
+            ItemStack now = ArmorItems.worn(player, slot);
+            if (!hide || ArmorItems.look(now, slot) == null) {
+                if (ha.sent[slot] != null) player.sendEquipmentChange(player, ArmorItems.SLOTS[slot], now);
+                ha.sent[slot] = null;
+                ha.resend[slot] = 0;
+                continue;
+            }
+            if (!now.equals(ha.sent[slot])) {
+                ha.sent[slot] = now.clone();
+                ha.resend[slot] = 2;
+            }
+            if (ha.resend[slot] > 0 || periodic) {
+                if (ha.resend[slot] > 0) ha.resend[slot]--;
+                player.sendEquipmentChange(player, ArmorItems.SLOTS[slot], ArmorItems.hidden(armorMark, now));
+            }
+        }
+        if (!hide) armorHidden.remove(uuid);
+    }
+
+    /** Gra gracza dostala od serwera swiezy ekwipunek (klikniecie, otwarcie okna, odrodzenie). */
+    public void onInventoryRefresh(Player player) {
+        HiddenArmor ha = armorHidden.get(player.getUniqueId());
+        if (ha != null) java.util.Arrays.fill(ha.resend, 2);
+    }
+
+    /** Oryginal zbroi z kopii odeslanej przez klienta w trybie kreatywnym albo null, gdy to zwykly przedmiot. */
+    public ItemStack restoreArmor(ItemStack stack) {
+        return ArmorItems.restored(armorMark, stack);
     }
 
     /** Licznik zmian encji (przesuniecie/transformacja) - kazda zmiana to pakiet do widzow. */

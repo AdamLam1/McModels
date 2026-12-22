@@ -15,6 +15,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryCreativeEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerAnimationType;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -22,6 +25,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.OfflinePlayer;
@@ -243,6 +247,23 @@ public final class McModelsPlugin extends JavaPlugin implements Listener, Comman
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onArmSwing(PlayerAnimationEvent e) {
         displays.onSwing(e.getPlayer(), e.getAnimationType() == PlayerAnimationType.OFF_ARM_SWING);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onInventoryClick(InventoryClickEvent e) {
+        if (e.getWhoClicked() instanceof Player p) displays.onInventoryRefresh(p);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onInventoryClose(InventoryCloseEvent e) {
+        if (e.getPlayer() instanceof Player p) displays.onInventoryRefresh(p);
+    }
+
+    /** Tryb kreatywny: klient odsyla cale przedmioty, takze kopie zbroi bez wygladu - przywracamy oryginal. */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onCreativeSlot(InventoryCreativeEvent e) {
+        ItemStack original = displays.restoreArmor(e.getCursor());
+        if (original != null) e.setCursor(original);
     }
 
     @EventHandler
