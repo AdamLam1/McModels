@@ -117,10 +117,49 @@ public final class ArmorPack {
         if (leather) tex.addProperty("1", texture("leather_overlay", legs));
         root.add("textures", tex);
         JsonArray elements = new JsonArray();
-        elements.add(element(piece, 0, 0f));
-        if (leather) elements.add(element(piece, 1, 0.03f));
+        addElements(elements, piece, 0, 0f);
+        if (leather) addElements(elements, piece, 1, 0.03f);
         root.add("elements", elements);
         return root;
+    }
+
+    /** Pudelko zbroi; jak w grze widac tez jej wnetrze, wiec kazda sciana ma cienka kopie zwrocona do srodka. */
+    private static void addElements(JsonArray out, ArmorPiece piece, int layer, float grow) {
+        JsonObject box = element(piece, layer, grow);
+        out.add(box);
+        JsonObject faces = box.getAsJsonObject("faces");
+        float lo = -grow, hi = 16f + grow;
+        for (String name : faces.keySet()) {
+            float[] a = {lo, lo, lo}, b = {hi, hi, hi};
+            int axis = switch (name) {
+                case "east", "west" -> 0;
+                case "up", "down" -> 1;
+                default -> 2;
+            };
+            boolean high = name.equals("east") || name.equals("up") || name.equals("south");
+            a[axis] = b[axis] = high ? hi : lo;
+            String back = switch (name) {
+                case "east" -> "west";
+                case "west" -> "east";
+                case "up" -> "down";
+                case "down" -> "up";
+                case "north" -> "south";
+                default -> "north";
+            };
+            JsonObject face = faces.getAsJsonObject(name).deepCopy();
+            JsonArray uv = face.getAsJsonArray("uv");
+            JsonArray turned = new JsonArray();
+            // ta sama tekstura ogladana od tylu: boki odbite w poziomie, gora i dol w pionie
+            for (int i : axis == 1 ? new int[]{0, 3, 2, 1} : new int[]{2, 1, 0, 3}) turned.add(uv.get(i));
+            face.add("uv", turned);
+            JsonObject inner = new JsonObject();
+            inner.add(back, face);
+            JsonObject o = new JsonObject();
+            o.add("from", ModelSpec.floats(a));
+            o.add("to", ModelSpec.floats(b));
+            o.add("faces", inner);
+            out.add(o);
+        }
     }
 
     private static JsonObject element(ArmorPiece p, int layer, float grow) {

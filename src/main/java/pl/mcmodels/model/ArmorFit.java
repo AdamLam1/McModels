@@ -23,6 +23,9 @@ final class ArmorFit {
     /** Kostka nalezy do bryly czesci, gdy ma co najmniej taki ulamek objetosci najwiekszej kostki. */
     private static final float CORE_VOLUME = 0.45f;
 
+    /** Detal wystajacy ze zbroi nie bardziej niz o tyle (px) zostaje pod nia schowany. */
+    private static final float DETAIL = 1.3f;
+
     private ArmorFit() {}
 
     static List<Fitted> fit(ModelSpec spec, int head, int body, int armR, int armL, int legR, int legL) {
@@ -40,13 +43,19 @@ final class ArmorFit {
         // grubosci troche sie roznia, zeby stykajace sie sciany (np. tulow i rekaw) nie migotaly
         add(auto, spec, ArmorPiece.HELMET, head, 0f, 1f, 1.12f, 1f, 1f);
         add(auto, spec, ArmorPiece.CHEST, body, 0f, 1f, 1f, 0.9f, 0.6f);
-        add(auto, spec, ArmorPiece.WAIST, body, 0f, 5f / 12f, 0.55f, 0f, 0.5f);
+        add(auto, spec, ArmorPiece.WAIST, body, 0f, 5f / 12f, 0.7f, 0f, 0.5f);
         add(auto, spec, ArmorPiece.ARM_RIGHT, armR, 5f / 12f, 1f, 1.08f, 1f, 0f);
         add(auto, spec, ArmorPiece.ARM_LEFT, armL, 5f / 12f, 1f, 1.08f, 1f, 0f);
         add(auto, spec, ArmorPiece.LEG_RIGHT, legR, 0.25f, 1f, 0.5f, 0.45f, 0f);
         add(auto, spec, ArmorPiece.LEG_LEFT, legL, 0.25f, 1f, 0.46f, 0.4f, 0f);
         add(auto, spec, ArmorPiece.BOOT_RIGHT, legR, 0f, 0.5f, 1f, 0f, 0.15f);
         add(auto, spec, ArmorPiece.BOOT_LEFT, legL, 0f, 0.5f, 0.96f, 0f, 0.12f);
+        List<ModelSpec.Cube> headCubes = head < 0 ? List.of() : withDetails(spec, head);
+        for (Fitted f : auto) coverDetails(f, f.piece() == ArmorPiece.HELMET ? headCubes : spec.parts.get(f.part()).cubes);
+        waistUnderChest(auto);
+        mirror(auto, ArmorPiece.ARM_RIGHT, ArmorPiece.ARM_LEFT);
+        mirror(auto, ArmorPiece.LEG_RIGHT, ArmorPiece.LEG_LEFT);
+        mirror(auto, ArmorPiece.BOOT_RIGHT, ArmorPiece.BOOT_LEFT);
         for (Fitted f : auto) if (!custom.contains(f.piece())) out.add(f);
         return out;
     }
@@ -73,6 +82,101 @@ final class ArmorFit {
         out.add(new Fitted(piece, part,
                 new float[]{b[0] - side, y0 - down, b[2] - side},
                 new float[]{b[3] + side, y1 + up, b[5] + side}));
+    }
+
+    /** Kostki czesci i jej nieruchomych potomkow (np. opaska na glowie). */
+    private static List<ModelSpec.Cube> withDetails(ModelSpec spec, int part) {
+        List<ModelSpec.Cube> out = new ArrayList<>(spec.parts.get(part).cubes);
+        Set<String> names = new HashSet<>(Set.of(spec.parts.get(part).name));
+        for (boolean more = true; more; ) {
+            more = false;
+            for (ModelSpec.Part p : spec.parts) {
+                if (p.parent == null || !names.contains(p.parent) || !"static".equalsIgnoreCase(p.role) || !names.add(p.name)) continue;
+                out.addAll(p.cubes);
+                more = true;
+            }
+        }
+        return out;
+    }
+
+    /** Powieksza element, zeby male detale (palce, pasy, klamry) nie przebijaly zbroi; duze ozdoby zostaja na wierzchu. */
+    private static void coverDetails(Fitted f, List<ModelSpec.Cube> cubes) {
+        float[] a = f.from(), b = f.to(), a0 = a.clone(), b0 = b.clone();
+        ArmorPiece p = f.piece();
+        boolean leg = p == ArmorPiece.LEG_RIGHT || p == ArmorPiece.LEG_LEFT;
+        // buty: takze dlugie noski i pazury
+        float limitZ = p == ArmorPiece.BOOT_RIGHT || p == ArmorPiece.BOOT_LEFT ? 2.2f : DETAIL;
+        // drugi przebieg lapie detale przyczepione do detali (np. palce do stopy)
+        for (int n = 0; n < cubes.size() * 2; n++) {
+            ModelSpec.Cube c = cubes.get(n % cubes.size());
+            if (c.rotation != null && c.rotation.angle != 0f) continue;
+            float[] lo = new float[3], hi = new float[3];
+            boolean touches = true;
+            for (int k = 0; k < 3; k++) {
+                lo[k] = Math.min(c.from[k], c.to[k]);
+                hi[k] = Math.max(c.from[k], c.to[k]);
+                if (hi[k] <= a[k] + 0.05f || lo[k] >= b[k] - 0.05f) touches = false;
+            }
+            if (!touches) continue;
+            float limitX = leg ? 0.3f : DETAIL;
+            // policzki pod krawedzia helmu zostaja odsloniete
+            if (p != ArmorPiece.HELMET || hi[1] * 2f > a0[1] + b0[1]) {
+                a[0] = grow(a[0], a0[0], lo[0], -1f, limitX);
+                b[0] = grow(b[0], b0[0], hi[0], 1f, limitX);
+            }
+            // przod helmu jest odsloniety, wiec nos i pysk moga wystawac
+            boolean face = p == ArmorPiece.HELMET && (lo[1] + hi[1]) < a0[1] + b0[1];
+            if (!face) a[2] = grow(a[2], a0[2], lo[2], -1f, limitZ);
+            b[2] = grow(b[2], b0[2], hi[2], 1f, DETAIL);
+            if (p == ArmorPiece.HELMET) b[1] = grow(b[1], b0[1], hi[1], 1f, DETAIL);
+            if (p == ArmorPiece.ARM_RIGHT || p == ArmorPiece.ARM_LEFT) b[1] = grow(b[1], b0[1], hi[1], 1f, 0.6f);
+        }
+    }
+
+    /** Pas spodni miesci sie pod napiersnikiem (rowne sciany by migotaly). */
+    private static void waistUnderChest(List<Fitted> list) {
+        Fitted chest = null, waist = null;
+        for (Fitted f : list) {
+            if (f.piece() == ArmorPiece.CHEST) chest = f;
+            if (f.piece() == ArmorPiece.WAIST) waist = f;
+        }
+        if (chest == null || waist == null) return;
+        for (int k = 0; k < 3; k += 2) {
+            waist.from()[k] = Math.max(waist.from()[k], chest.from()[k] + 0.25f);
+            waist.to()[k] = Math.min(waist.to()[k], chest.to()[k] - 0.25f);
+        }
+    }
+
+    private static float grow(float now, float base, float detail, float dir, float limit) {
+        float out = (detail - base) * dir;
+        if (out <= -0.12f || out > limit) return now;
+        float want = detail + dir * 0.12f;
+        return dir > 0f ? Math.max(now, want) : Math.min(now, want);
+    }
+
+    /** Prawy i lewy element maja te sama wielkosc, takze gdy konczyny roznia sie detalami. */
+    private static void mirror(List<Fitted> list, ArmorPiece right, ArmorPiece left) {
+        Fitted r = null, l = null;
+        for (Fitted f : list) {
+            if (f.piece() == right) r = f;
+            if (f.piece() == left) l = f;
+        }
+        if (r == null || l == null) return;
+        // tylko dla modeli zbudowanych symetrycznie
+        if (Math.abs(r.from()[0] + l.to()[0]) > 2f || Math.abs(r.to()[0] + l.from()[0]) > 2f || Math.abs(r.to()[1] - l.to()[1]) > 2f) return;
+        float in = Math.min(r.from()[0], -l.to()[0]), out = Math.max(r.to()[0], -l.from()[0]);
+        r.from()[0] = in;
+        r.to()[0] = out;
+        l.from()[0] = -out;
+        l.to()[0] = -in;
+        for (int k = 1; k < 3; k++) {
+            float a = Math.min(r.from()[k], l.from()[k]), b = Math.max(r.to()[k], l.to()[k]);
+            r.from()[k] = a;
+            r.to()[k] = b;
+            // odrobine mniejszy lewy element: stykajace sie sciany nie migocza
+            l.from()[k] = a + 0.04f;
+            l.to()[k] = b - 0.04f;
+        }
     }
 
     /** Granice duzych kostek lezacych w pasie wysokosci [y0, y1]: {x1, y1, z1, x2, y2, z2} albo null. */

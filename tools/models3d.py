@@ -1389,8 +1389,8 @@ def build_blaze(out):
             atk[f"pierscien_{nm}_{h}"] = {"scale": ring_burst(0.12 + k * 0.04)}
     m.anim("animation.blaze.attack", 0.6, atk, loop="once")
     # zbroja: rdzen zamiast tulowia, buty unosza sie pod nim
-    m.armor("chest", "body", (-3.7, 12.5, -3.6), (3.7, 23.6, 3.6))
-    m.armor("waist", "body", (-3.1, 7.4, -3.0), (3.1, 12.2, 3.0))
+    m.armor("chest", "body", (-4.3, 12.3, -4.3), (4.3, 23.8, 4.3))
+    m.armor("waist", "body", (-3.9, 7.0, -3.9), (3.9, 12.6, 3.9))
     for side, s in (("right", 1), ("left", -1)):
         x1, x2 = sorted((s * 0.1, s * 3.3))
         m.armor("boot_" + side, "body", (x1, 0.4, -2.4), (x2, 4.4, 1.4))
@@ -1479,7 +1479,7 @@ def build_snowman(out):
     }, loop="once")
     # zbroja: napiersnik na gornej kuli, spodnie jako pas dolnej, buty wystaja spod sniegu
     m.armor("chest", "body", (-4.9, 9.2, -4.9), (4.9, 17.5, 4.9))
-    m.armor("waist", "body", (-5.4, 3.4, -5.4), (5.4, 8.4, 5.4))
+    m.armor("waist", "body", (-5.25, 2.2, -5.25), (5.25, 7.3, 5.25))
     for side, s in (("right", 1), ("left", -1)):
         x1, x2 = sorted((s * 0.3, s * 4.6))
         m.armor("boot_" + side, "body", (x1, -0.1, -7.0), (x2, 3.4, -1.5))

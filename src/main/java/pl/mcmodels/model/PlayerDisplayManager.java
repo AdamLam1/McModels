@@ -70,6 +70,8 @@ public final class PlayerDisplayManager {
     private static final float HOLD_HEIGHT = 12.5f;
     /** Reka dluzsza niz ta (px) jest unoszona, gdy trzyma przedmiot. */
     private static final float LONG_ARM = 14f;
+    /** Jaka czesc stalego uniesienia reki z animacji zostaje, gdy reka trzyma przedmiot. */
+    private static final float HOLD_LOOP = 0.35f;
     /** Co ile tickow ponawiac ukrycie zwyklej zbroi u wlasciciela (gra moze ja przywrocic, odswiezajac ekwipunek). */
     private static final int ARMOR_RESEND = 20;
 
@@ -1018,6 +1020,11 @@ public final class PlayerDisplayManager {
         float hx = pitch * DEG, hy = netHeadYaw * DEG;
         boolean rightMain = player.getMainHand() != MainHand.LEFT;
 
+        ItemStack mainStack = player.getInventory().getItemInMainHand();
+        ItemStack offStack = player.getInventory().getItemInOffHand();
+        boolean holdsRight = !(rightMain ? mainStack : offStack).getType().isAir();
+        boolean holdsLeft = !(rightMain ? offStack : mainStack).getType().isAir();
+
         // --- animacje z Blockbench (wartosci dodawane do pozycji spoczynkowej czesci)
         int n = rig.n;
         float[][] bbRot = new float[n][3], bbPos = new float[n][3], bbScale = new float[n][];
@@ -1065,7 +1072,12 @@ public final class PlayerDisplayManager {
                     ModelAnimation.BoneTrack tr = e.anim().bones.get(b);
                     if (ModelAnimation.sample(tr.rotation, at, ctx, tmp)) {
                         // konwencja Blockbench: obrot X i Y odwrocony
-                        bbRot[pi][0] -= tmp[0] * w;
+                        float hold = 1f;
+                        // rece stale uniesione przez animacje (zombie) z przedmiotem opuszczaja sie, by nie zaslanial twarzy
+                        if (e.kind() == ModelAnimation.Kind.LOOP || e.kind() == ModelAnimation.Kind.IDLE) {
+                            if (rig.role[pi] == ARM_R && holdsRight || rig.role[pi] == ARM_L && holdsLeft) hold = HOLD_LOOP;
+                        }
+                        bbRot[pi][0] -= tmp[0] * w * hold;
                         bbRot[pi][1] -= tmp[1] * w;
                         bbRot[pi][2] += tmp[2] * w;
                     }
@@ -1109,9 +1121,12 @@ public final class PlayerDisplayManager {
             if (!noSit[LEG_L]) vr[LEG_L] = new float[]{-1.4137167f, -PI / 10f, -0.07853982f};
         }
 
+        // katy rak zwyklej postaci (bez zmian z animacji modelu): przy jej dloni klient wlasciciela rysuje przedmiot
+        float[][] cv = new float[6][3];
+        cv[ARM_R][0] = (float) Math.cos(wp + PI) * ws + (riding ? -PI / 5f : 0f);
+        cv[ARM_L][0] = (float) Math.cos(wp) * ws + (riding ? -PI / 5f : 0f);
+
         // pozy rak zalezne od przedmiotow
-        ItemStack mainStack = player.getInventory().getItemInMainHand();
-        ItemStack offStack = player.getInventory().getItemInOffHand();
         ArmPose mainPose = armPose(player, mainStack, EquipmentSlot.HAND, am);
         ArmPose offPose = armPose(player, offStack, EquipmentSlot.OFF_HAND, am);
         ArmPose rightPose = rightMain ? mainPose : offPose;
@@ -1121,11 +1136,15 @@ public final class PlayerDisplayManager {
         int useTicks = player.getActiveItemUsedTime();
         ItemStack using = player.getActiveItem();
         if (rightMain) {
-            poseArm(vr, false, leftPose, hx, hy, crouch, useTicks, using);
-            poseArm(vr, true, rightPose, hx, hy, crouch, useTicks, using);
+            for (float[][] v : new float[][][]{vr, cv}) {
+                poseArm(v, false, leftPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, true, rightPose, hx, hy, crouch, useTicks, using);
+            }
         } else {
-            poseArm(vr, true, rightPose, hx, hy, crouch, useTicks, using);
-            poseArm(vr, false, leftPose, hx, hy, crouch, useTicks, using);
+            for (float[][] v : new float[][][]{vr, cv}) {
+                poseArm(v, true, rightPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, false, leftPose, hx, hy, crouch, useTicks, using);
+            }
         }
 
         float liftR = rightPose == ArmPose.ITEM && rig.liftR > 0f ? Math.max(0f, rig.liftR - PI / 10f) + 0.35f * am.sneak : 0f;
@@ -1140,18 +1159,10 @@ public final class PlayerDisplayManager {
             int arm = leftArm ? ARM_L : ARM_R;
             bodyTwist = (float) Math.sin(Math.sqrt(attack) * PI * 2f) * 0.2f;
             if (leftArm) bodyTwist = -bodyTwist;
+            swingArm(cv[arm], attack, vr[HEAD][0], bodyTwist);
+            cv[BODY][1] = bodyTwist;
             if (noAttack[BODY]) bodyTwist = 0f;
-            if (!noAttack[arm]) {
-                float f = 1f - attack;
-                f *= f;
-                f *= f;
-                f = 1f - f;
-                float f1 = (float) Math.sin(f * PI);
-                float f2 = (float) Math.sin(attack * PI) * -(vr[HEAD][0] - 0.7f) * 0.75f;
-                vr[arm][0] -= f1 * 1.2f + f2;
-                vr[arm][1] += bodyTwist * 2f;
-                vr[arm][2] += (float) Math.sin(attack * PI) * -0.4f;
-            }
+            if (!noAttack[arm]) swingArm(vr[arm], attack, vr[HEAD][0], bodyTwist);
         }
         vr[BODY][1] = bodyTwist;
 
@@ -1203,6 +1214,12 @@ public final class PlayerDisplayManager {
             if (!noSwim[LEG_R]) vr[LEG_R][0] = lerp(s, vr[LEG_R][0], kick);
             if (!noSwim[LEG_L]) vr[LEG_L][0] = lerp(s, vr[LEG_L][0], -kick);
         }
+
+        cv[BODY][0] = 0.5f * sn;
+        cv[ARM_R][0] -= 0.1f * sn;
+        cv[ARM_L][0] -= 0.1f * sn;
+        cv[ARM_R][2] += 0.05f;
+        cv[ARM_L][2] -= 0.05f;
 
         // --- uklad czesci bez animacji kodowej (spoczynek + animacje Blockbench)
         Matrix4f[] nf = new Matrix4f[n];
@@ -1302,21 +1319,16 @@ public final class PlayerDisplayManager {
         boolean keepUp = force || am.age % 20 == 0;
         // drobne, powolne zmiany (np. kolysanie rak w spoczynku) zbieramy i wysylamy co SLOW_TICKS tickow
         boolean slowTick = am.age % SLOW_TICKS == 0;
-        // wlasciciel w F5: przedmiot rysuje jego klient przy dloni zwyklej postaci, wiec w jego kopii
-        // modelu reka trzymajaca przedmiot przesuwa sie tak, by dlon modelu trafila w ten przedmiot
-        Vector3f ownR = null, ownL = null;
-        if (am.ownerSees) {
-            Matrix4f rb = new Matrix4f(root);
-            if (cBody != null) rb.mul(cBody);
-            ItemStack rs = rightMain ? mainStack : offStack, ls = rightMain ? offStack : mainStack;
-            // dlon postaci z gry (6, 12, -2 px przy skali 0.9375) przeliczona na piksele tego modelu
+        // wlasciciel w F5: przedmiot rysuje jego klient przy dloni zwyklej postaci, wiec w jego kopii modelu
+        // reka obraca sie w barku (i w razie potrzeby zmienia dlugosc) tak, by dlon trafila w ten przedmiot
+        OwnArm ownR = null, ownL = null;
+        if (am.ownerSees && !sleeping && !gliding && !riptide && am.swim <= 0f) {
             float vf = VANILLA_SCALE / scalePx;
-            if (rs != null && !rs.getType().isAir()) ownR = ownShift(rig.gripR, 1f, vf, rb, k);
-            if (ls != null && !ls.getType().isAir()) ownL = ownShift(rig.gripL, -1f, vf, rb, k);
+            Matrix4f cr = new Matrix4f().translation(0f, 2f * (h - vf) * sn, 0f).mul(root)
+                    .mul(around(new Vector3f(0f, 24f * vf, 0f), cv[BODY], new float[]{0f, 3.2f * sn, 0f}, vf));
+            if (holdsRight) ownR = OwnArm.reach(g, rig.armR, rig.pivot, rig.gripR, clientHand(cr, cv[ARM_R], 1f, vf));
+            if (holdsLeft) ownL = OwnArm.reach(g, rig.armL, rig.pivot, rig.gripL, clientHand(cr, cv[ARM_L], -1f, vf));
         }
-        // wlasciciel widzi swoj przedmiot przy dloni zwyklej postaci, wiec w jego kopii dluga reka nie jest uniesiona
-        Matrix4f ownArmR = am.ownerSees && liftR > 0f ? unlifted(rig, rig.armR, nf, root, cBody, vr[ARM_R], vo[ARM_R], liftR) : null;
-        Matrix4f ownArmL = am.ownerSees && liftL > 0f ? unlifted(rig, rig.armL, nf, root, cBody, vr[ARM_L], vo[ARM_L], liftL) : null;
         for (PartState ps : am.parts) {
             int i = ps.partIndex;
             float[] pv = rig.pivot[i];
@@ -1325,18 +1337,15 @@ public final class PlayerDisplayManager {
             Matrix4f mat = new Matrix4f().set3x3(g[i]).scale(scalePx);
             // kazda kopia tylko wtedy, gdy ktos ja widzi; niewidoczna dogoni stan, gdy pojawi sie widz
             syncPart(ps.display, ps.lastMat, target, mat, others, force || scaleChanged, keepUp, slowTick);
-            Vector3f os = rig.armSide[i] == 1 ? ownR : rig.armSide[i] == 2 ? ownL : null;
-            Matrix4f oa = rig.armSide[i] == 1 ? ownArmR : rig.armSide[i] == 2 ? ownArmL : null;
-            Matrix4f ownMat = mat;
-            Location ownTarget = target;
-            if (oa != null) {
-                Matrix4f og = new Matrix4f(oa).mul(nf[i]);
-                og.transformPosition(tmpV.set(pv[0] - ps.shift.x, pv[1] - ps.shift.y, pv[2] - ps.shift.z));
-                ownTarget = new Location(world, base.getX() + tmpV.x * k, base.getY() + tmpV.y * k, base.getZ() + tmpV.z * k);
-                ownMat = new Matrix4f().set3x3(og).scale(scalePx);
+            OwnArm oa = rig.armSide[i] == 1 ? ownR : rig.armSide[i] == 2 ? ownL : null;
+            if (oa == null) {
+                syncPart(ps.own, ps.lastOwnMat, target, mat, am.ownerSees ? 1 : 0, force || scaleChanged, keepUp, slowTick);
+            } else {
+                Vector3f o = oa.point(tmpV);
+                Location ownTarget = new Location(world, base.getX() + o.x * k, base.getY() + o.y * k, base.getZ() + o.z * k);
+                syncScaled(ps.own, ps.lastOwnMat, ownTarget, oa.rotation(g[i]), oa.scale(g[i]).mul(scalePx), 1,
+                        force || scaleChanged, keepUp, slowTick);
             }
-            if (os != null) ownTarget = ownTarget.clone().add(os.x, os.y, os.z);
-            syncPart(ps.own, ps.lastOwnMat, ownTarget, ownMat, am.ownerSees ? 1 : 0, force || scaleChanged, keepUp, slowTick);
         }
 
         for (ArmorState as : am.armor) {
@@ -1345,18 +1354,16 @@ public final class PlayerDisplayManager {
             Location target = new Location(world, base.getX() + c.x * k, base.getY() + c.y * k, base.getZ() + c.z * k);
             Vector3f s = g[i].getScale(new Vector3f()).mul(as.size).mul(scalePx);
             Quaternionf q = g[i].getNormalizedRotation(new Quaternionf());
-            syncArmor(as.display, as.lastMat, target, q, s, others, force || scaleChanged, keepUp, slowTick);
-            Vector3f os = rig.armSide[i] == 1 ? ownR : rig.armSide[i] == 2 ? ownL : null;
-            Matrix4f oa = rig.armSide[i] == 1 ? ownArmR : rig.armSide[i] == 2 ? ownArmL : null;
+            syncScaled(as.display, as.lastMat, target, q, s, others, force || scaleChanged, keepUp, slowTick);
+            OwnArm oa = rig.armSide[i] == 1 ? ownR : rig.armSide[i] == 2 ? ownL : null;
             Location ownTarget = target;
             if (oa != null) {
-                Matrix4f og = new Matrix4f(oa).mul(nf[i]);
-                og.transformPosition(tmpV.set(as.center));
-                ownTarget = new Location(world, base.getX() + tmpV.x * k, base.getY() + tmpV.y * k, base.getZ() + tmpV.z * k);
-                q = og.getNormalizedRotation(new Quaternionf());
+                Vector3f o = oa.point(c);
+                ownTarget = new Location(world, base.getX() + o.x * k, base.getY() + o.y * k, base.getZ() + o.z * k);
+                q = oa.rotation(g[i]);
+                s = oa.scale(g[i]).mul(as.size).mul(scalePx);
             }
-            if (os != null) ownTarget = ownTarget.clone().add(os.x, os.y, os.z);
-            syncArmor(as.own, as.lastOwnMat, ownTarget, q, s, am.ownerSees ? 1 : 0, force || scaleChanged, keepUp, slowTick);
+            syncScaled(as.own, as.lastOwnMat, ownTarget, q, s, am.ownerSees ? 1 : 0, force || scaleChanged, keepUp, slowTick);
         }
 
         // --- oswietlenie jak w grze: cala postac swieci swiatlem z miejsca gracza, a nie z pozycji kazdej czesci
@@ -1435,15 +1442,6 @@ public final class PlayerDisplayManager {
     private static boolean[] suppressed(Rig rig, ModelAnimation.Kind kind, boolean[] activeKinds) {
         if (!activeKinds[kind.ordinal()]) return new boolean[6];
         return rig.suppress[kind.ordinal()];
-    }
-
-    /** Uklad reki bez uniesienia {@link Rig#holdLift} (mnozony z lewej przez uklad czesci reki). */
-    private static Matrix4f unlifted(Rig rig, int arm, Matrix4f[] nf, Matrix4f root, Matrix4f cBody, float[] rot, float[] off, float lift) {
-        float[] pv = rig.pivot[arm];
-        Vector3f p = nf[arm].transformPosition(new Vector3f(pv[0], pv[1], pv[2]));
-        Matrix4f m = new Matrix4f(root);
-        if (cBody != null) m.mul(cBody);
-        return m.mul(around(p, new float[]{rot[0] + lift, rot[1], rot[2]}, off, rig.h));
     }
 
     /** Uklad przedmiotu w dloni: grupa item_right/item_left z Blockbench albo koniec reki. */
@@ -1670,12 +1668,63 @@ public final class PlayerDisplayManager {
     /** Skala modelu gracza w grze (PlayerRenderer): 1 piksel postaci = 0.9375/16 bloku. */
     private static final float VANILLA_SCALE = 0.9375f;
 
-    /** Przesuniecie reki w kopii wlasciciela: od punktu chwytu modelu do dloni, przy ktorej klient rysuje przedmiot. */
-    private static Vector3f ownShift(float[] grip, float side, float vf, Matrix4f rb, float k) {
-        if (grip == null) return null;
-        float dx = side * 6f * vf - grip[0], dy = 12f * vf - grip[1], dz = -2f * vf - grip[2];
-        if (dx * dx + dy * dy + dz * dz < 0.25f * vf * vf) return null;
-        return rb.transformDirection(new Vector3f(dx, dy, dz)).mul(k);
+    /** Dlon zwyklej postaci (w ukladzie modelu), przy ktorej klient wlasciciela rysuje przedmiot. */
+    private static Vector3f clientHand(Matrix4f body, float[] rot, float side, float vf) {
+        Matrix4f arm = new Matrix4f(body).mul(around(new Vector3f(side * 5f * vf, 22f * vf, 0f), rot, new float[3], vf));
+        return arm.transformPosition(new Vector3f(side * 6f * vf, 12f * vf, -2f * vf));
+    }
+
+    private static void swingArm(float[] arm, float attack, float headX, float twist) {
+        float f = 1f - attack;
+        f *= f;
+        f *= f;
+        f = 1f - f;
+        float f1 = (float) Math.sin(f * PI);
+        float f2 = (float) Math.sin(attack * PI) * -(headX - 0.7f) * 0.75f;
+        arm[0] -= f1 * 1.2f + f2;
+        arm[1] += twist * 2f;
+        arm[2] += (float) Math.sin(attack * PI) * -0.4f;
+    }
+
+    /** Reka w kopii wlasciciela: bark zostaje na miejscu, a obrot i dlugosc prowadza dlon do przedmiotu. */
+    private record OwnArm(Vector3f shoulder, Matrix4f toArm, Matrix4f arm, Quaternionf turn, Vector3f stretch) {
+        /** Granice zmiany dlugosci reki, przy ktorych jeszcze wyglada naturalnie. */
+        private static final float MIN = 0.6f, MAX = 1.3f;
+
+        static OwnArm reach(Matrix4f[] g, int part, float[][] pivot, float[] grip, Vector3f hand) {
+            if (part < 0 || grip == null) return null;
+            Matrix4f arm = new Matrix4f(g[part]);
+            float[] pv = pivot[part];
+            arm.translate(pv[0], pv[1], pv[2]);
+            Vector3f shoulder = arm.transformPosition(new Vector3f());
+            Vector3f local = new Vector3f(grip[0] - pv[0], grip[1] - pv[1], grip[2] - pv[2]);
+            Vector3f to = new Vector3f(hand).sub(shoulder);
+            float want = to.length();
+            if (want < 0.5f || local.length() < 0.5f) return null;
+            // zmiana dlugosci tylko wzdluz reki: s z rownania |dlon po zmianie| = odleglosc do przedmiotu
+            int axis = local.maxComponent();
+            float along = local.get(axis), rest = local.lengthSquared() - along * along;
+            float s = clamp((float) Math.sqrt(Math.max(0f, want * want - rest)) / Math.abs(along), MIN, MAX);
+            Vector3f stretch = new Vector3f(1f, 1f, 1f);
+            stretch.setComponent(axis, s);
+            Vector3f from = arm.transformDirection(new Vector3f(local).mul(stretch));
+            Quaternionf turn = new Quaternionf().rotationTo(from, to);
+            return new OwnArm(shoulder, new Matrix4f(arm).invert(), arm, turn, stretch);
+        }
+
+        /** Punkt reki (w ukladzie modelu) po obrocie w barku. */
+        Vector3f point(Vector3f p) {
+            Vector3f v = toArm.transformPosition(new Vector3f(p)).mul(stretch);
+            return turn.transform(arm.transformDirection(v)).add(shoulder);
+        }
+
+        Quaternionf rotation(Matrix4f part) {
+            return new Quaternionf(turn).mul(part.getNormalizedRotation(new Quaternionf()));
+        }
+
+        Vector3f scale(Matrix4f part) {
+            return part.getScale(new Vector3f()).mul(stretch);
+        }
     }
 
     /** Zmiana macierzy ponizej tego progu jest "powolna" i moze poczekac na slowTick. */
@@ -1745,7 +1794,7 @@ public final class PlayerDisplayManager {
      * Jak syncPart, ale obrot i skala ida osobno: skala zbroi rozni sie na kazdej osi, a macierz klient
      * rozklada za kazdym razem inaczej, przez co element krecilby sie miedzy klatkami.
      */
-    private static void syncArmor(ItemDisplay disp, Matrix4f last, Location target, Quaternionf rot, Vector3f scale, int recipients,
+    private static void syncScaled(ItemDisplay disp, Matrix4f last, Location target, Quaternionf rot, Vector3f scale, int recipients,
                                   boolean force, boolean keepUp, boolean slowTick) {
         currentRecipients = Math.max(0, recipients);
         if (recipients <= 0) {
