@@ -27,6 +27,8 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 tasks.processResources {
+    // licencje modeli innych autorow jada razem z pluginem
+    from("LICENCJE-MODELI.md")
     filesMatching("plugin.yml") {
         expand("version" to project.version)
     }

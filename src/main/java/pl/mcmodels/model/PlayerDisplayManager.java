@@ -1102,9 +1102,10 @@ public final class PlayerDisplayManager {
         boolean riptide = player.isRiptiding() || pose == Pose.SPIN_ATTACK;
         boolean visSwim = pose == Pose.SWIMMING;
         boolean crouch = pose == Pose.SNEAKING;
-        double dx = 0, dz = 0;
+        double dx = 0, dy = 0, dz = 0;
         if (am.lastPos != null && am.lastPos.getWorld() == world) {
             dx = base.getX() - am.lastPos.getX();
+            dy = base.getY() - am.lastPos.getY();
             dz = base.getZ() - am.lastPos.getZ();
         }
         am.lastPos = base;
@@ -1128,6 +1129,12 @@ public final class PlayerDisplayManager {
         am.glideTicks = gliding ? am.glideTicks + 1 : 0;
         float flyScale = Math.min(1f, am.glideTicks * am.glideTicks / 100f);
         am.fly = approach(am.fly, gliding || player.isFlying() ? 1f : 0f, 0.1f);
+        // na elytrze rece i nogi machaja tym slabiej, im szybszy lot (HumanoidModel.setupAnim, speedValue)
+        float limbs = 1f;
+        if (am.glideTicks > 4) {
+            float v = (float) ((dx * dx + dy * dy + dz * dz) / 0.2);
+            limbs = 1f / Math.max(1f, v * v * v);
+        }
         float sit = riding ? 1f : 0f;
         if (am.swinging && ++am.swingTick >= am.swingDuration) {
             am.swinging = false;
@@ -1223,11 +1230,13 @@ public final class PlayerDisplayManager {
         else if (am.swim > 0f && !noSwim[HEAD]) headX = rotLerp(am.swim, hx, visSwim ? -PI / 4f : hx);
         vr[HEAD][0] = headX;
         vr[HEAD][1] = hy;
-        float wp = am.walkPos * 0.6662f, ws = am.walkSpeed;
-        vr[ARM_R][0] = noWalk[ARM_R] ? 0f : (float) Math.cos(wp + PI) * ws;
-        vr[ARM_L][0] = noWalk[ARM_L] ? 0f : (float) Math.cos(wp) * ws;
-        vr[LEG_R][0] = noWalk[LEG_R] ? 0f : (float) Math.cos(wp) * 1.4f * ws;
-        vr[LEG_L][0] = noWalk[LEG_L] ? 0f : (float) Math.cos(wp + PI) * 1.4f * ws;
+        float wp = am.walkPos * 0.6662f, ws = am.walkSpeed * limbs;
+        for (int r : new int[]{ARM_R, ARM_L, LEG_R, LEG_L}) {
+            if (noWalk[r]) continue;
+            // czesci z wlasna animacja lotu przestaja w locie maszerowac
+            float amp = ws * (r == LEG_R || r == LEG_L ? 1.4f : 1f) * (noFly[r] ? 1f - am.fly : 1f);
+            vr[r][0] = (float) Math.cos(r == ARM_R || r == LEG_L ? wp + PI : wp) * amp;
+        }
         if (riding) {
             if (!noSit[ARM_R]) vr[ARM_R][0] += -PI / 5f;
             if (!noSit[ARM_L]) vr[ARM_L][0] += -PI / 5f;

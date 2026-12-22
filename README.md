@@ -40,9 +40,10 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 - 👊 **Zamach ręki** przy uderzeniu, kopaniu, stawianiu bloku i użyciu przedmiotu.
 - 🧘 **Pozy jak u gracza**: kucanie, pływanie, lot na elytrze, siedzenie w pojeździe, sen w łóżku, łuk, kusza, jedzenie i picie, tarcza, trójząb, luneta, róg.
 - 🏷️ **Nick nad głową** z kolorem i prefiksem drużyny, przygaszony przy kucaniu, z obsługą ukrytych nicków i niewidzialności.
-- 🐲 **13 szczegółowych modeli 3D** (do 100 kostek każdy, cieniowane tekstury pixel-art), w tym 7 mobów (creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan), z animacjami i ruchomymi detalami: peleryny, ogony, szczęki, skrzydła.
+- 🐲 **19 szczegółowych modeli 3D**: 13 własnych (do 100 kostek każdy, cieniowane tekstury pixel-art) i 6 od autorów z Blockbench Workshop, w tym 7 mobów (creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan), z animacjami i ruchomymi detalami: peleryny, ogony, szczęki, skrzydła.
 - ✨ **Świecące części**: oczy, wizjery i płomienie mają pełną jasność także w nocy.
-- 🎬 **Animacje z Blockbench** (`idle`, `walk`, `sneak`, `attack`, `swim`, `fly`, `sit` i dowolne zapętlone, np. ogon czy skrzydła), z wyrażeniami Molang.
+- 🎬 **Animacje z Blockbench** (`idle`, `walk`, `run`, `sneak`, `attack`, `jump`, `hurt`, `death`, `swim`, `fly`, `sit` i dowolne zapętlone, np. ogon czy skrzydła), z wyrażeniami Molang.
+- 💃 **Emotki**: `/models emote <nazwa>` odtwarza gest lub taniec wybranego modelu, a ruch go przerywa.
 - 🖼️ **Własne GUI menu** z paczki zasobów, jak na dużych serwerach: własne tło okna, karty, przyciski z ikonami, napisy w dowolnym miejscu, ramka zaznaczenia i własny styl dymków podpowiedzi. Gracze bez paczki widzą klasyczne menu ze skrzyni.
 - 🌐 **Panel WWW** do wgrywania skórek i modeli prosto z przeglądarki, z jednorazowym linkiem z gry.
 - 📦 **Paczka zasobów generowana automatycznie** i wysyłana graczom przez wbudowany serwer HTTP.
@@ -90,6 +91,27 @@ Siedem modeli inspirowanych mobami z Minecrafta, z własnymi teksturami pixel-ar
 Modele są opisane w [`tools/models3d.py`](tools/models3d.py) (narzędzia: [`tools/mm3d.py`](tools/mm3d.py) — materiały z cieniowaniem,
 pakowanie tekstur, podgląd) i generowane skryptem [`tools/generate_assets.py`](tools/generate_assets.py), a ich pliki
 `model.json` (w `src/main/resources/builtin/models/`) są też gotowym przykładem animacji z keyframe'ami i Molangiem.
+
+### Modele z Blockbench Workshop
+
+Sześć modeli innych autorów, przeniesionych do pluginu z dopasowaną zbroją, chwytem przedmiotów i pełnym zestawem animacji
+(spoczynek, chód, bieg, kucanie, skok, ataki, obrażenia, śmierć, siedzenie, lot, gest w bezczynności):
+
+<img src="docs/images/workshop.png" alt="Modele z Blockbench Workshop: postawa, chód, emotka, zbroja i miecz" width="100%">
+
+| Model | Autor | Detale | Emotki |
+|---|---|---|---|
+| **Morghul, Bestia Otchłani** (`morghul`) | [nyxaris](https://blockbenchworkshop.com/model/nyxaris/morghul-bestia-otchlani) | łapa-młot i szpony, świecące kryształy, ogon z czterech członów | `promien`, `ryk`, `szal` |
+| **Redstone Golem** (`redstone_golem`) | [polyjo](https://blockbenchworkshop.com/model/polyjo/redstone-golem-minecraft-dungeons) | świecące żyły redstone; ginąc, rozsypuje się na bloki | `rozsypka`, `bicie_w_piers`, `taniec` |
+| **Runestone Warden** (`runestone`) | [yair](https://blockbenchworkshop.com/model/yair/runestone-warden-golem) | świecące runy i rdzeń, kiwające się pnącza | `moc`, `straznik`, `taniec` |
+| **Hatsune Miku** (`miku`) | [tluaring](https://blockbenchworkshop.com/model/tluaring/hatsune-miku-retry-now) | falujące kucyki i wstążki, mruganie, trzy różne ataki | `taniec`, `spiew`, `por`, `machanie`, `serce`, `piruet` |
+| **Frostmaw Yeti** (`yeti`) | [yair](https://blockbenchworkshop.com/model/yair/frostmaw-yeti-alpha) | chodzi na kłykciach, ruchoma szczęka, kryształy lodu | `ryk`, `siad`, `taniec` |
+| **Święty Mikołaj** (`santa`) | [nyxaris](https://blockbenchworkshop.com/model/nyxaris/santa) | worek na plecach, trzęsący się brzuch, broda i czapka | `machanie`, `smiech`, `taniec`, `rzut_prezentem`, `prezent`, `drzemka`, `brawa`, `radosc`, `uklon`, `dreszcze` |
+
+Modele są na licencji [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Autorzy, źródła i lista zmian: [`LICENCJE-MODELI.md`](LICENCJE-MODELI.md).
+Hatsune Miku i Redstone Golem przedstawiają postacie firm Crypton Future Media i Mojang; licencja autora modelu nie obejmuje praw do samych postaci.
+
+Pliki `.bbmodel` przerabia na format pluginu [`tools/workshop_models.py`](tools/workshop_models.py) (biblioteka: [`tools/workshop.py`](tools/workshop.py), podgląd bez gry: [`tools/workshop_preview.py`](tools/workshop_preview.py)).
 
 Menu `/models` w grze i panel do wgrywania własnych plików:
 
@@ -153,6 +175,7 @@ Komenda główna: `/models` (aliasy: `/model`, `/modele`, `/mcmodels`, `/mm`).
 | `/models` | Otwiera menu wyboru wyglądu | `mcmodels.use` |
 | `/models list` | Lista dostępnych modeli i skórek | `mcmodels.use` |
 | `/models use <id>` | Zakłada model lub skórkę | `mcmodels.use` |
+| `/models emote [nazwa]` | Odtwarza emotkę założonego modelu, bez nazwy pokazuje listę | `mcmodels.use` |
 | `/models off` | Wraca do zwykłej postaci | `mcmodels.use` |
 | `/models upload` | Wysyła link do panelu wgrywania | `mcmodels.upload` |
 | `/models info` | Stan pluginu: liczba modeli, aktywne modele, aktualizacje encji na sekundę, serwer HTTP | — |
@@ -201,6 +224,7 @@ Modele można dodać na dwa sposoby:
 
 ### Przygotowanie modelu
 
+- Pliki z Blockbench 4.x i 5.x.
 - Format projektu: **Bedrock Entity**, **Modded Entity**, **Generic Model** lub **Java Block/Item**.
 - Tekstury **osadzone w pliku** (PNG), maks. 512×512 px, do 8 tekstur.
 - Postać patrzy w stronę **-Z**, stopy na wysokości **Y = 0**, ok. **32 px** wzrostu = wzrost gracza (1,8 bloku).
@@ -218,7 +242,7 @@ Modele można dodać na dwa sposoby:
 
 Pozostałe grupy podążają za rodzicem. Punkt obrotu (pivot) grupy to staw: bark, biodro, szyja.
 
-Grupa, której nazwa zawiera `glow` (albo `swiec`, np. `oczy_glow`, `swiecace_oczy`), świeci: rysuje się w pełnej jasności także w nocy i w jaskini. Tak działają oczy smoka i endermana, wizjer robota czy płomienie blaze'a.
+Grupa, której nazwa zawiera `glow` (albo `swiec`, np. `oczy_glow`, `swiecace_oczy`), świeci: rysuje się w pełnej jasności także w nocy i w jaskini. Tak działają oczy smoka i endermana, wizjer robota czy płomienie blaze'a. Świecą też kostki z teksturą ustawioną w Blockbench na `emissive`.
 
 ### Animacje
 
@@ -228,12 +252,20 @@ Zakładka **Animate** w Blockbench: kanały `rotation`, `position`, `scale`, int
 |---|---|---|
 | `idle` | `spoczynek` | Gdy gracz stoi |
 | `walk` | `chod` | Podczas chodzenia (tempo zależy od prędkości) |
+| `run` | `bieg` | Podczas sprintu |
 | `sneak` | `kucanie` | Podczas kucania |
-| `attack` | `atak` | Po uderzeniu (jednorazowo) |
+| `sneak_walk` | `skradanie_chod` | Podczas chodzenia w kucki |
+| `attack` | `atak` | Po uderzeniu (jednorazowo); `attack_1`, `attack_2`… to warianty |
+| `jump` | `skok` | Przy skoku |
+| `hurt` | `obrazenia` | Po otrzymaniu obrażeń |
+| `death` | `smierc` | Po śmierci |
+| `fidget` | `gest` | Co kilkanaście sekund, gdy gracz stoi |
+| `emote_<nazwa>` | `emotka_<nazwa>` | Po komendzie `/models emote <nazwa>` |
 | `swim` | `plywanie` | Podczas pływania |
-| `fly` | `lot` | Podczas lotu na elytrze |
+| `fly` | `lot` | Podczas lotu na elytrze i w trybie kreatywnym |
 | `sit` | `siedzenie` | W pojeździe |
 | *dowolna z pętlą* | | Gra stale, np. ogon czy skrzydła |
+| *dowolna jednorazowa* | | Emotka o tej nazwie |
 
 Animacje nakładają się na animacje wbudowane. Jeśli animacja `walk`, `sneak`, `swim` itd. rusza głową, tułowiem, ręką lub nogą, wbudowany ruch tej części jest w tej sytuacji wyłączany.
 

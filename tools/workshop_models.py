@@ -118,6 +118,18 @@ def joints(b, depth, chest='chest', head='head', arms=(6, -4), sit_y=9.5, sneak_
     b.poses('sit', [(0, sit), (1.6, merge(sit, {chest: (2, 0, 0), 'arm_right': (3, 0, 0), 'arm_left': (3, 0, 0)})), (3.2, sit)], loop='loop')
 
 
+def flight(b, pose, moves, length=2.4):
+    """Lot (elytra i tryb kreatywny): rece i nogi ulozone wzdluz lotu i lekko kolysane; moves = {czesc: (amplituda, faza)}."""
+    ids = dict.fromkeys([*pose, *moves])
+    b.make('fly', length, {k: {'rotation': add(const(*pose.get(k, (0, 0, 0))), *([wave(moves[k][0], length, 1, moves[k][1])] if k in moves else []))}
+                           for k in ids}, 'loop')
+
+
+def both(name, x, y=0., z=0.):
+    """Ta sama poza prawej i lewej czesci (odbicie lustrzane)."""
+    return {name + '_right': (x, y, z), name + '_left': (x, -y, -z)}
+
+
 def lunge(b, legs, lean, base='body', head='head', extra=None):
     """Kucanie modeli z nogami bez kolan: niski wykrok zamiast wsuwania nog w tulow."""
     pose = {'leg_right': (legs, 0, 3), 'leg_left': (-legs, 0, -3), base: (-lean, 0, 0), head: (lean * .85, 0, 0), **(extra or {})}
@@ -223,6 +235,7 @@ def redstone(folder):
                              (1.2, {'root@': (0, -1.5, 0), 'torso': (-6, 0, 0)}),
                              (1.6, {'root@': (0, 0, 0), 'torso': (0, 18, 8), 'arm_right': (150, 0, 12), 'arm_left': (20, 0, -30), 'forearm_left': (60, 0, 0), 'head': (0, -14, -6), 'leg_left': (0, 0, -8)})], loop='loop')
     look = lambda d: {'torso': (0, 10 * d, 0), 'head': (-4, 28 * d, 0)}
+    flight(b, {**both('arm', -20, 0, 34), **both('forearm', 16), 'leg_right': (-14, 0, 5), 'leg_left': (-5, 0, -5)}, {'arm_right': ((2, 0, 3), .1), 'arm_left': ((2, 0, -3), .1), 'leg_right': ((3, 0, 1), 0.), 'leg_left': ((3, 0, -1), .5)}, 2.8)
     b.poses('fidget', [(0, {}), (.6, look(1)), (1.4, look(1)), (2.2, look(-1)), (3, look(-1)), (3.6, {})])
 
     for d, m in (('right', 1), ('left', -1)):
@@ -268,6 +281,8 @@ def runestone(folder):
                      (.22, {'chest': (-6, -3, -1), 'head': (-5, 4, 2), 'arm_right': (8, 0, 3), 'arm_left': (8, 0, -3)}), (.42, {})])
     look = lambda d: {'chest': (0, 9 * d, 0), 'head': (-3, 26 * d, 4 * d), 'arm_right': (4, 0, 2), 'arm_left': (4, 0, -2)}
     palm = {'chest': (-3, 6, 0), 'head': (-16, -16, 0), 'arm_right': (38, 0, -4), 'forearm_right': (62, 0, -16), 'hand_right': (0, 40, 0)}
+    flight(b, {**both('arm', -20, 0, 30), **both('forearm', 20), **both('hand', 12), 'leg_right': (-14, 0, 6), 'leg_left': (-4, 0, -6), 'shin_right': (-12, 0, 0), 'shin_left': (-20, 0, 0), **both('foot', -26)},
+           {'arm_right': ((2, 0, 3), .1), 'arm_left': ((2, 0, -3), .1), 'leg_right': ((3, 0, 1), 0.), 'leg_left': ((3, 0, -1), .5), 'vine_right': ((5, 0, 3), .2), 'vine_left': ((5, 0, 3), .4)}, 2.8)
     b.poses('fidget', [(0, {}), (.6, look(1)), (1.2, look(1)), (2., palm), (3.2, palm), (3.9, {})], add={'hand_right': lambda t: np.array([0, 0, 9 * math.sin(t * 9)]) * (2 < t < 3.2)})
     guard = {**b.crouch(LEGS, 2.4), 'pelvis@': (0, -2.4, 0), 'chest': (-6, 0, 0), 'head': (4, 0, 0), 'arm_right': (58, 0, -12), 'arm_left': (58, 0, 12),
              'forearm_right': (72, 0, -30), 'forearm_left': (72, 0, 30)}
@@ -342,6 +357,8 @@ def yeti(folder):
     b.poses('emote_siad', [(0, sit), (1.7, breath), (3.4, sit)], loop='loop', add={'jaw': lambda t: np.array([-26 * max(0., math.sin((t - .3) * 2.2)) ** 3, 0, 0])})
     b.ground(b.anims[-1], 'pelvis', only_up=False)
     sniff = lambda d: {'neck': (-8, 16 * d, 0), 'head': (10, 18 * d, 5 * d), 'spine': (0, 4 * d, 0)}
+    flight(b, {**both('arm', 6, 0, 66), **both('forearm', 12, 0, 10), 'leg_right': (-12, 0, 13), 'leg_left': (-4, 0, -13), 'shin_right': (-16, 0, 0), 'shin_left': (-26, 0, 0), **both('foot', -24)},
+           {'arm_right': ((2, 0, 7), .1), 'arm_left': ((2, 0, -7), .1), 'forearm_right': ((0, 0, 6), -.05), 'forearm_left': ((0, 0, -6), -.05), 'leg_right': ((3, 0, 1), 0.), 'leg_left': ((3, 0, -1), .5)}, 2.4)
     b.poses('fidget', [(0, {}), (.7, sniff(1)), (1.5, sniff(1)), (2.2, sniff(-1)), (3.1, sniff(-1)), (3.8, {})],
             add={'jaw': lambda t: np.array([-7 * max(0., math.sin(t * 9)) * (.7 < t < 3.1), 0, 0])})
     hop = lambda d: {'spine': (30, 0, 0), 'chest': (6, 14 * d, 6 * d), 'neck': (-18, -8 * d, 0), 'head': (-6, -8 * d, -8 * d), 'pelvis': (0, 0, 6 * d), 'leg_right': (0, 0, -6 * d), 'leg_left': (0, 0, -6 * d),
@@ -411,6 +428,8 @@ def santa(folder):
     b.anim('ride_sleigh', 'sit')
     b.anim('hurt', 'hurt')
     b.anim('death', 'death', loop='hold')
+    flight(b, {**both('arm', 0, 0, 74), 'leg_right': (-10, 0, 4), 'leg_left': (-3, 0, -4), 'beard': (-6, 0, 0), 'hat_tip': (-16, 0, 0)},
+           {'arm_right': ((0, 0, 9), 0.), 'arm_left': ((0, 0, 9), 0.), 'body': ((0, 0, 4), 0.), 'hat_tip': ((4, 0, 12), .2), 'beard': ((4, 0, 0), .3), 'leg_right': ((5, 0, 0), .1), 'leg_left': ((5, 0, 0), .6)}, 2.4)
     b.anim('look_around', 'fidget', loop='once')
     for a, n in (('wave', 'machanie'), ('laugh', 'smiech'), ('dance', 'taniec'), ('throw_gift', 'rzut_prezentem'), ('give_gift', 'prezent'), ('sleep', 'drzemka'),
                  ('clap', 'brawa'), ('celebrate', 'radosc'), ('bow', 'uklon'), ('shiver', 'dreszcze')):
@@ -488,6 +507,8 @@ def morghul(folder):
     b.anim('enrage', 'emote_szal', 1.1)
     joints(b, 2.6, arms=(-6, 6), sneak_lean=-12, elbow=.2)
     look = lambda d: {'neck': (0, 12 * d, 0), 'head': (4, 22 * d, 8 * d), 'chest': (0, 6 * d, 0), 'tail_1': (0, -10 * d, 0), 'tail_2': (0, -14 * d, 0), 'tail_3': (0, -14 * d, 0)}
+    flight(b, {**both('arm', -16, 0, 34), **both('forearm', 22), 'leg_right': (-18, 0, 7), 'leg_left': (-8, 0, -7), 'shin_right': (-14, 0, 0), 'shin_left': (-22, 0, 0), **both('foot', -22), 'tail_1': (26, 0, 0), 'tail_2': (14, 0, 0), 'tail_3': (8, 0, 0)},
+           {'arm_right': ((2, 0, 3), .1), 'arm_left': ((2, 0, -3), .1), 'leg_right': ((3, 0, 1), 0.), 'leg_left': ((3, 0, -1), .5), **{f'tail_{i}': ((3, 7, 0), .3 - .12 * i) for i in (1, 2, 3, 4)}}, 2.8)
     b.poses('fidget', [(0, {}), (.7, look(1)), (1.5, look(1)), (2.3, look(-1)), (3.2, look(-1)), (4, {})],
             add={'claws': lambda t: np.array([-14 * max(0., math.sin(t * 7)) * (.7 < t < 3.2), 0, 0]), 'jaw': lambda t: np.array([-9 * max(0., math.sin(t * 2.2)), 0, 0])})
     for d, m in (('right', 1), ('left', -1)):
@@ -649,6 +670,9 @@ def miku(folder):
     b.poses('emote_piruet', [(0, {}), (.25, {'root': (0, -30, 0), 'body': (-6, 0, 0), 'arm_right': (40, 0, 60), 'arm_left': (40, 0, 10)}), (1.25, twirl), (1.5, {'root': (0, 720, 0), 'arm_right': (0, 0, 60), 'arm_left': (0, 0, -60), 'body': (-20, 0, 0), 'head': (-10, 0, 0), 'leg_right': (-20, 0, 0), 'leg_left': (10, 0, 0), **hair(-12, 30)}),
                              (2., {'root': (0, 720, 0), 'body': (-20, 0, 0), 'head': (-10, 0, 0), 'arm_right': (0, 0, 50), 'arm_left': (0, 0, -50), 'leg_right': (-20, 0, 0), 'leg_left': (10, 0, 0), **hair(-20)}), (2.4, {'root': (0, 720, 0)})])
     fix = {'arm_right': (128, 0, 30), 'head': (4, 12, 12), 'body': (0, -5, 0), 'hair_right_1': (4, 0, 10), 'hair_right_2': (0, 0, 8)}
+    flight(b, {**both('arm', -8, 0, 52), 'leg_right': (-6, 0, 2), 'leg_left': (-30, 0, -2), **both('ribbon', -26, 0, 8), **hair(16, 16)},
+           {'arm_right': ((3, 0, 6), .1), 'arm_left': ((3, 0, -6), .1), 'leg_right': ((3, 0, 0), 0.), 'leg_left': ((5, 0, 0), .5), 'ribbon_right': ((10, 0, 5), .2), 'ribbon_left': ((10, 0, -5), .2),
+            **{k: ((3 + 2.4 * i, 0, 2 + 2 * i), -.13 * i) for k, m, i in hairs}}, 1.8)
     b.poses('fidget', [(0, {}), (.5, fix), (.9, merge(fix, {'arm_right': (-34, 0, 34), 'hair_right_1': (6, 0, 22), 'hair_right_2': (0, 0, 18), 'hair_right_3': (0, 0, 14)})), (1.3, {'head': (0, -6, -8), 'hair_right_1': (0, 0, -4)}), (2., {'head': (0, 0, 9), 'root@': (0, 0, 0)}), (2.6, {})])
     b.hide_effects()
 

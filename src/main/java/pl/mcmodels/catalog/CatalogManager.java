@@ -232,7 +232,7 @@ public final class CatalogManager {
     }
 
     /** Znacznik wersji README - starsze, wygenerowane przez plugin README zostaja odswiezone. */
-    private static final String README_VERSION = "[README v3]";
+    private static final String README_VERSION = "[README v4]";
 
     private void writeImportReadme() {
         File readme = new File(importDir, "README.txt");
@@ -286,9 +286,16 @@ public final class CatalogManager {
                       idle   / spoczynek  - gdy gracz stoi,
                       walk   / chod       - przy chodzeniu (tempo zgodne z ruchem gracza),
                       sneak  / kucanie    - przy kucaniu,
-                      attack / atak       - przy uderzeniu (zamach reka),
+                      run    / bieg       - przy sprincie,
+                      sneak_walk          - przy chodzeniu w kucki,
+                      attack / atak       - przy uderzeniu (attack_1, attack_2... = warianty),
+                      jump   / skok       - przy skoku,
+                      hurt   / obrazenia  - po otrzymaniu obrazen,
+                      death  / smierc     - po smierci,
+                      fidget / gest       - co kilkanascie sekund, gdy gracz stoi,
+                      emote_<nazwa>       - po komendzie /models emote <nazwa>,
                       swim   / plywanie   - przy plywaniu,
-                      fly    / lot        - przy lataniu na elytrze,
+                      fly    / lot        - przy lataniu (elytra, tryb kreatywny),
                       sit    / siedzenie  - w pojezdzie (kon, lodka, wozek),
                     kazda inna animacja z petla (Loop Mode: loop) gra stale (np. ogon, skrzydla),
                   * animacje Blockbench nakladaja sie na animacje gracza; jesli animacja walk
