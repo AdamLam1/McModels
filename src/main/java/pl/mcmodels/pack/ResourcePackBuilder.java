@@ -149,6 +149,9 @@ public final class ResourcePackBuilder {
             put(zip, "assets/minecraft/shaders/core/item.vsh", loadResource("/pack/item.vsh"));
             put(zip, "assets/minecraft/shaders/core/item.fsh", loadResource("/pack/item.fsh"));
             addGui(zip);
+            for (Map.Entry<String, String> f : ArmorPack.files().entrySet()) {
+                put(zip, f.getKey(), f.getValue().getBytes(StandardCharsets.UTF_8));
+            }
 
             for (CatalogModel model : sorted) {
                 ModelSpec spec = model.spec;

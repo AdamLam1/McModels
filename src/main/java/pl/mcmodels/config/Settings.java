@@ -23,6 +23,7 @@ public final class Settings {
     public double updateRange;
     public boolean nametags;
     public boolean heldItems;
+    public boolean armor;
     public boolean idleSway;
 
     /** Wlasne GUI menu /models z paczki zasobow (dla graczy, ktorzy ja wczytali). */
@@ -54,6 +55,7 @@ public final class Settings {
         updateRange = Math.max(16.0, Math.min(256.0, c.getDouble("player-model.update-range", 64.0)));
         nametags = c.getBoolean("player-model.nametags", true);
         heldItems = c.getBoolean("player-model.held-items", true);
+        armor = c.getBoolean("player-model.armor", true);
         idleSway = c.getBoolean("player-model.idle-sway", false);
         customGui = c.getBoolean("menu.custom-gui", true);
         prefix = c.getString("messages.prefix", "<gradient:#7c5cff:#2ad4ff><bold>McModels</bold></gradient> <dark_gray>•</dark_gray> ");

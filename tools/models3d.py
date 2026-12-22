@@ -559,6 +559,7 @@ def build_cat(out):
     sym(ear)
 
     # oczy z osobnych kostek (przy 1 tekselu na jednostke malowana zrenica znikala): oczodol, teczowka, zrenica, blysk
+    m.use("head")  # inaczej oczodoly trafiaja do lewego ucha i ruszaja sie razem z nim
     sym(lambda sx, s: m.box(*X(sx, (1.2, 20.6, -4.6), (4.2, 24.2, -4.5)), solid("4a2408", bevel=False)))
     m.part("oczy_glow", "static", "head", (0, 22.4, -4.7), glow=True)
 
@@ -874,10 +875,21 @@ def build_creeper(out):
         "iskry_glow": {"scale": [(0, [1, 1, 1], "step"), (0.06, [100, 100, 100], "step"), (0.5, [1, 1, 1], "step")],
                        "rotation": [(0, [0, "query.anim_time * 400", 0])]},
     }, loop="once")
+    # przysiad: caly creeper sie splaszcza; tulow i glowa w tej animacji wylaczaja wbudowane pochylenie tulowia,
+    # ktore odrywalo przednie nogi (tylne sa jego dziecmi). 1.8 px znosi opuszczenie calej postaci przy kucaniu.
     m.anim("animation.creeper.sneak", 1.0, {
+        "body": {"position": [(0, [0, 1.8, 0])], "scale": [(0, [1.06, 0.82, 1.06])]},
+        "head": {"rotation": [(0, [0, 0, 0])]},
         "leg_right": {"rotation": [(0, [-12, 0, 0])]}, "leg_left": {"rotation": [(0, [-12, 0, 0])]},
         "noga_tyl_prawa": {"rotation": [(0, [12, 0, 0])]}, "noga_tyl_lewa": {"rotation": [(0, [12, 0, 0])]},
     })
+    # zbroja: cztery krotkie nogi zamiast dwoch dlugich
+    for side, s, front, back in (("right", 1, "leg_right", "noga_tyl_prawa"), ("left", -1, "leg_left", "noga_tyl_lewa")):
+        for part, z in ((front, -6), (back, 2)):
+            x1, x2 = sorted((s * 0.05, s * 4.4))
+            m.armor("leg_" + side, part, (x1, 1.5, z - 0.4), (x2, 6.4, z + 4.4))
+            x1, x2 = sorted((s * 0.02, s * 4.8))
+            m.armor("boot_" + side, part, (x1, -0.1, z - 0.9), (x2, 3.6, z + 4.8))
     return m.save(out)
 
 
@@ -1376,6 +1388,12 @@ def build_blaze(out):
         for h in "ab":
             atk[f"pierscien_{nm}_{h}"] = {"scale": ring_burst(0.12 + k * 0.04)}
     m.anim("animation.blaze.attack", 0.6, atk, loop="once")
+    # zbroja: rdzen zamiast tulowia, buty unosza sie pod nim
+    m.armor("chest", "body", (-4.3, 12.3, -4.3), (4.3, 23.8, 4.3))
+    m.armor("waist", "body", (-3.9, 7.0, -3.9), (3.9, 12.6, 3.9))
+    for side, s in (("right", 1), ("left", -1)):
+        x1, x2 = sorted((s * 0.1, s * 3.3))
+        m.armor("boot_" + side, "body", (x1, 0.4, -2.4), (x2, 4.4, 1.4))
     return m.save(out)
 
 
@@ -1459,6 +1477,14 @@ def build_snowman(out):
         "arm_right": {"rotation": keys((0, [0, 0, 0]), (0.12, [0, -40, 35]), (0.45, [0, 0, 0]))},
         "body": {"rotation": keys((0, [0, 0, 0]), (0.12, [0, 12, 0]), (0.45, [0, 0, 0]))},
     }, loop="once")
+    # zbroja: napiersnik na gornej kuli, spodnie jako pas dolnej, buty wystaja spod sniegu
+    m.armor("chest", "body", (-4.9, 9.2, -4.9), (4.9, 17.5, 4.9))
+    m.armor("waist", "body", (-5.25, 2.2, -5.25), (5.25, 7.3, 5.25))
+    for side, s in (("right", 1), ("left", -1)):
+        x1, x2 = sorted((s * 0.3, s * 4.6))
+        m.armor("boot_" + side, "body", (x1, -0.1, -7.0), (x2, 3.4, -1.5))
+        x1, x2 = sorted((s * 3.6, s * 7.4))
+        m.armor("arm_" + side, "arm_" + side, (x1, 13.6, -1.9), (x2, 18.2, 1.9))
     return m.save(out)
 
 
