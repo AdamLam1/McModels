@@ -302,6 +302,6 @@ Gotowy plik: `build/libs/McModels.jar`.
 - Na modelu nie widać ozdób zbroi (armor trims). Model z własnymi skrzydłami (smok) lata na nich zamiast na elytrze.
 - W pierwszej osobie nie widać pustej ręki (gra nie rysuje jej niewidzialnej postaci); przedmioty w dłoni widać normalnie.
 - Gracz musi przyjąć paczkę zasobów, żeby widzieć modele 3D.
-- W widoku F5 właściciela przedmiot w dłoni rysuje jego własna gra; plugin dopasowuje do niego rękę modelu (patrz [Przedmiot w dłoni](#przedmiot-w-dłoni)).
+- W widoku F5 właściciela przedmiot w dłoni rysuje jego własna gra; plugin dopasowuje do niego rękę modelu (patrz [Przedmiot w dłoni](#przedmiot-w-dłoni)). Tak samo dynia lub głowa moba stoi wtedy na wysokości głowy zwykłej postaci.
 - Z shaderami (Iris, OptiFine) gra nie używa shadera z paczki pluginu, który chowa własny model gracza w widoku pierwszoosobowym. Model działa normalnie dla innych graczy i w F5, ale w pierwszej osobie kamera może zahaczać o wnętrze głowy modelu.
 - Plugin korzysta z części wewnętrznego kodu serwera (przez refleksję) do ukrywania zwykłego ciała gracza i wykrywania zamachu po stronie serwera. Jeśli przyszła wersja Paper to zmieni, plugin zapisze ostrzeżenie w logu i będzie działał dalej bez tych funkcji.

@@ -175,6 +175,8 @@ public final class PlayerDisplayManager {
         final float[] gripR, gripL;
         /** O ile (radiany) uniesc reke trzymajaca przedmiot, zeby przy dlugich rekach nie wlokl sie po ziemi. */
         final float liftR, liftL;
+        /** Jaka czesc skretu rak do srodka z pozy gracza wystarcza, zeby dlugie rece spotkaly sie przed tulowiem, a nie za nim. */
+        final float cross;
         final List<ArmorFit.Fitted> armor;
         /** Granice helmu na glowie (px) albo null. */
         final float[] headBox;
@@ -266,6 +268,7 @@ public final class PlayerDisplayManager {
             }
             gripR = armR < 0 ? null : (itemR >= 0 ? pivot[itemR] : handR);
             gripL = armL < 0 ? null : (itemL >= 0 ? pivot[itemL] : handL);
+            cross = Math.min(crossing(armR, gripR), crossing(armL, gripL));
             liftR = holdLift(armR, gripR);
             liftL = holdLift(armL, gripL);
             cape = new boolean[n];
@@ -462,6 +465,13 @@ public final class PlayerDisplayManager {
             return (float) Math.acos(clamp((pivot[arm][1] - HOLD_HEIGHT) / len, 0.5f, 1f));
         }
 
+        private float crossing(int arm, float[] grip) {
+            if (arm < 0) return 1f;
+            float len = pivot[arm][1] - grip[1];
+            // gracz: bark 5 px od osi, reka 10 px
+            return len < LONG_ARM ? 1f : clamp(Math.abs(pivot[arm][0]) / len * 2f, 0.25f, 1f);
+        }
+
         /** Domyslny punkt chwytu: dolny koniec reki, przy przedniej scianie (jak w modelu gracza). */
         private float[] handAnchor(int arm, float side) {
             if (arm < 0) return null;
@@ -544,6 +554,8 @@ public final class PlayerDisplayManager {
         int flash;
         boolean flashed;
         boolean glowing;
+        /** Na ile reka jest zajeta celowaniem, blokiem, jedzeniem itp. (0-1). */
+        float aimR, aimL;
         /** Rozlozenie elytry (radiany, jak ElytraAnimationState w grze). */
         float wingX = 15f * DEG, wingY, wingZ = -15f * DEG;
         org.bukkit.Color glowColor;
@@ -1596,13 +1608,13 @@ public final class PlayerDisplayManager {
         ItemStack using = player.getActiveItem();
         if (rightMain) {
             for (float[][] v : new float[][][]{vr, cv}) {
-                poseArm(v, false, leftPose, hx, hy, crouch, useTicks, using);
-                poseArm(v, true, rightPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, rig.cross, false, leftPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, rig.cross, true, rightPose, hx, hy, crouch, useTicks, using);
             }
         } else {
             for (float[][] v : new float[][][]{vr, cv}) {
-                poseArm(v, true, rightPose, hx, hy, crouch, useTicks, using);
-                poseArm(v, false, leftPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, rig.cross, true, rightPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, rig.cross, false, leftPose, hx, hy, crouch, useTicks, using);
             }
         }
 
@@ -1680,6 +1692,17 @@ public final class PlayerDisplayManager {
         cv[ARM_L][0] -= 0.1f * sn;
         cv[ARM_R][2] += 0.05f;
         cv[ARM_L][2] -= 0.05f;
+
+        // celowanie, tarcza, jedzenie: poze reki ustala przedmiot, wiec animacja chodu czy spoczynku jej nie przechyla
+        boolean acts = am.attackPlay.active() || am.emotePlay.active() || am.deathPlay.active();
+        am.aimR = approach(am.aimR, !acts && (aims(rightPose) || twoHanded(leftPose)) ? 1f : 0f, 0.25f);
+        am.aimL = approach(am.aimL, !acts && (aims(leftPose) || twoHanded(rightPose)) ? 1f : 0f, 0.25f);
+        if (am.aimR > 0f || am.aimL > 0f) {
+            for (int i = 0; i < n; i++) {
+                float keep = rig.armSide[i] == 1 ? 1f - am.aimR : rig.armSide[i] == 2 ? 1f - am.aimL : 1f;
+                if (keep < 1f) for (int a = 0; a < 3; a++) bbRot[i][a] *= keep;
+            }
+        }
 
         // --- uklad czesci bez animacji kodowej (spoczynek + animacje Blockbench)
         Matrix4f[] nf = Rig.pose(rig, bbRot, bbPos, bbScale, loose(am, dx, dy, dz, teleported, bodyYaw, base.getYaw(), hx, k));
@@ -2073,12 +2096,17 @@ public final class PlayerDisplayManager {
         return stack.getType().isEdible() ? ArmPose.EAT : null;
     }
 
+    /** Pozy, w ktorych reka jest zajeta przedmiotem. */
+    private static boolean aims(ArmPose p) {
+        return p != ArmPose.EMPTY && p != ArmPose.ITEM;
+    }
+
     private static boolean twoHanded(ArmPose p) {
         return p == ArmPose.BOW || p == ArmPose.CROSSBOW_CHARGE || p == ArmPose.CROSSBOW_HOLD;
     }
 
     /** Pozy rak jak w HumanoidModel.poseRightArm/poseLeftArm (+ jedzenie i picie). */
-    private static void poseArm(float[][] vr, boolean right, ArmPose pose, float hx, float hy, boolean crouch, int useTicks, ItemStack using) {
+    private static void poseArm(float[][] vr, float cross, boolean right, ArmPose pose, float hx, float hy, boolean crouch, int useTicks, ItemStack using) {
         int a = right ? ARM_R : ARM_L;
         float side = right ? 1f : -1f;
         switch (pose) {
@@ -2094,9 +2122,9 @@ public final class PlayerDisplayManager {
             case BOW -> {
                 if (right) {
                     vr[ARM_R][1] = -0.1f + hy;
-                    vr[ARM_L][1] = 0.1f + hy + 0.4f;
+                    vr[ARM_L][1] = 0.1f + hy + 0.4f * cross;
                 } else {
-                    vr[ARM_R][1] = -0.1f + hy - 0.4f;
+                    vr[ARM_R][1] = -0.1f + hy - 0.4f * cross;
                     vr[ARM_L][1] = 0.1f + hy;
                 }
                 vr[ARM_R][0] = -PI / 2f + hx;
@@ -2110,17 +2138,17 @@ public final class PlayerDisplayManager {
                 int hold = right ? ARM_R : ARM_L, other = right ? ARM_L : ARM_R;
                 int quick = using == null ? 0 : using.getEnchantmentLevel(Enchantment.QUICK_CHARGE);
                 float max = Math.max(1, 25 - 5 * quick);
-                vr[hold][1] = right ? -0.8f : 0.8f;
+                vr[hold][1] = (right ? -0.8f : 0.8f) * cross;
                 vr[hold][0] = -0.97079635f;
                 vr[other][0] = vr[hold][0];
                 float f = Math.max(0f, Math.min(useTicks, max)) / max;
-                vr[other][1] = lerp(f, 0.4f, 0.85f) * (right ? 1f : -1f);
+                vr[other][1] = lerp(f, 0.4f, 0.85f) * (right ? cross : -cross);
                 vr[other][0] = lerp(f, vr[other][0], -PI / 2f);
             }
             case CROSSBOW_HOLD -> {
                 int hold = right ? ARM_R : ARM_L, other = right ? ARM_L : ARM_R;
-                vr[hold][1] = (right ? -0.3f : 0.3f) + hy;
-                vr[other][1] = (right ? 0.6f : -0.6f) + hy;
+                vr[hold][1] = (right ? -0.3f : 0.3f) * cross + hy;
+                vr[other][1] = (right ? 0.6f : -0.6f) * cross + hy;
                 vr[hold][0] = -PI / 2f + hx + 0.1f;
                 vr[other][0] = -1.5f + hx;
             }
