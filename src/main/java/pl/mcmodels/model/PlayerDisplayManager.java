@@ -673,6 +673,8 @@ public final class PlayerDisplayManager {
     /** Element zbroi na modelu; kopie jak w {@link PartState}. */
     private static final class ArmorState {
         final ArmorFit.Fitted fit;
+        /** Druga warstwa z sama ozdoba (armor trim). */
+        final boolean trim;
         final ItemDisplay display, own;
         final Vector3f center;
         /** Rozmiar elementu wzgledem szescianu 16 px z paczki. */
@@ -684,8 +686,9 @@ public final class PlayerDisplayManager {
         final Matrix4f lastMat = new Matrix4f().zero();
         final Matrix4f lastOwnMat = new Matrix4f().zero();
 
-        ArmorState(ArmorFit.Fitted fit, ItemDisplay display, ItemDisplay own) {
+        ArmorState(ArmorFit.Fitted fit, boolean trim, ItemDisplay display, ItemDisplay own) {
             this.fit = fit;
+            this.trim = trim;
             this.display = display;
             this.own = own;
             float[] a = fit.from(), b = fit.to();
@@ -2684,12 +2687,12 @@ public final class PlayerDisplayManager {
             if (java.util.Objects.equals(look, before)) continue;
             am.looks[slot] = look;
             final int s = slot;
-            if (look != null && before != null && sameShape(look.material(), before.material())) {
+            if (look != null && before != null && sameShape(look.material(), before.material()) && (look.trim() == null) == (before.trim() == null)) {
                 // ten sam zestaw elementow, inny material
                 for (ArmorState as : am.armor) {
                     if (as.fit.piece().slot != s) continue;
-                    as.display.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), false));
-                    as.own.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), true));
+                    as.display.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), false, as.trim));
+                    as.own.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), true, as.trim));
                 }
                 continue;
             }
@@ -2704,12 +2707,14 @@ public final class PlayerDisplayManager {
             for (ArmorFit.Fitted f : am.rig.armor) {
                 if (f.piece().slot != s || !pl.mcmodels.pack.ArmorPack.available(look.material(), f.piece())) continue;
                 Location loc = player.getLocation();
-                ArmorState as = new ArmorState(f,
-                        spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), false)),
-                        spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), true)));
-                am.root.addPassenger(as.display);
-                am.ownRoot.addPassenger(as.own);
-                am.armor.add(as);
+                for (boolean trim : look.trim() == null ? new boolean[]{false} : new boolean[]{false, true}) {
+                    ArmorState as = new ArmorState(f, trim,
+                            spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), false, trim)),
+                            spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), true, trim)));
+                    am.root.addPassenger(as.display);
+                    am.ownRoot.addPassenger(as.own);
+                    am.armor.add(as);
+                }
             }
         }
         if (changed) {

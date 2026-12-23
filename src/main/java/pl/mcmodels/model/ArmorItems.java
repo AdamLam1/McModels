@@ -20,7 +20,8 @@ final class ArmorItems {
     static final EquipmentSlot[] SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
     /** Wyglad zbroi w jednym slocie. */
-    record Look(String material, int color, boolean glint) {}
+    /** @param trim wzor ozdoby albo null */
+    record Look(String material, int color, boolean glint, String trim, int trimColor) {}
 
     private ArmorItems() {}
 
@@ -41,7 +42,19 @@ final class ArmorItems {
             DyedItemColor dye = stack.getData(DataComponentTypes.DYED_COLOR);
             color = dye == null ? ArmorPack.DEFAULT_LEATHER : dye.color().asRGB();
         }
-        return new Look(asset.value(), color, stack.getItemMeta() != null && glint(stack));
+        String trim = null;
+        int trimColor = 0;
+        io.papermc.paper.datacomponent.item.ItemArmorTrim worn = stack.getData(DataComponentTypes.TRIM);
+        if (worn != null && !asset.value().equals(ArmorPack.ELYTRA)) {
+            var access = io.papermc.paper.registry.RegistryAccess.registryAccess();
+            var pattern = access.getRegistry(io.papermc.paper.registry.RegistryKey.TRIM_PATTERN).getKey(worn.armorTrim().getPattern());
+            var material = access.getRegistry(io.papermc.paper.registry.RegistryKey.TRIM_MATERIAL).getKey(worn.armorTrim().getMaterial());
+            if (pattern != null && pattern.getNamespace().equals("minecraft") && ArmorPack.TRIMS.contains(pattern.getKey())) {
+                trim = pattern.getKey();
+                trimColor = ArmorPack.trimColor(material == null ? "" : material.getKey(), asset.value());
+            }
+        }
+        return new Look(asset.value(), color, stack.getItemMeta() != null && glint(stack), trim, trimColor);
     }
 
     /** Przedmiot, ktory gra kladzie na glowie zamiast rysowac jako helm. */
@@ -60,11 +73,13 @@ final class ArmorItems {
         return override != null ? override : !stack.getEnchantments().isEmpty();
     }
 
-    static ItemStack displayItem(NamespacedKey anyKey, Look look, ArmorPiece piece, boolean own) {
+    /** @param trim true = sama ozdoba, false = zbroja bez ozdoby */
+    static ItemStack displayItem(NamespacedKey anyKey, Look look, ArmorPiece piece, boolean own, boolean trim) {
         ItemStack stack = new ItemStack(Material.PAPER);
-        stack.setData(DataComponentTypes.ITEM_MODEL, Key.key(anyKey.getNamespace(), ArmorPack.itemModel(look.material(), piece, own)));
-        if (look.material().equals("leather")) {
-            int rgb = own ? ArmorPack.ownLeatherColor(look.color()) : look.color();
+        stack.setData(DataComponentTypes.ITEM_MODEL, Key.key(anyKey.getNamespace(), ArmorPack.itemModel(trim ? "trim_" + look.trim() : look.material(), piece, own)));
+        if (trim || look.material().equals("leather")) {
+            int color = trim ? look.trimColor() : look.color();
+            int rgb = own ? ArmorPack.ownLeatherColor(color) : color;
             stack.setData(DataComponentTypes.DYED_COLOR, DyedItemColor.dyedItemColor(Color.fromRGB(rgb)));
         }
         if (look.glint()) stack.setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, true);

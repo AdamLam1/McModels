@@ -21,6 +21,17 @@ public final class ArmorPack {
             "leather", "chainmail", "iron", "gold", "copper", "diamond", "netherite", "turtle_scute");
     /** Elytra: osobna tekstura i dwa skrzydla zamiast napiersnika. */
     public static final String ELYTRA = "elytra";
+    /** Wzory ozdob zbroi; ich tekstury w grze sa szare, a kolor materialu nadaje zabarwienie. */
+    public static final List<String> TRIMS = List.of("bolt", "coast", "dune", "eye", "flow", "host", "raiser", "rib", "sentry",
+            "shaper", "silence", "snout", "spire", "tide", "vex", "ward", "wayfinder", "wild");
+    /** Kolory zabarwienia dobrane do palet gry; "_darker" = ozdoba z tego samego materialu co zbroja. */
+    private static final Map<String, Integer> TRIM_COLORS = Map.ofEntries(
+            Map.entry("amethyst", 0xC783FF), Map.entry("copper", 0xFA8662), Map.entry("copper_darker", 0x904833),
+            Map.entry("diamond", 0x8CFFFF), Map.entry("diamond_darker", 0x0ED3D0), Map.entry("emerald", 0x3DFF7E),
+            Map.entry("gold", 0xFFC234), Map.entry("gold_darker", 0xF0982A), Map.entry("iron", 0xF7FFFF),
+            Map.entry("iron_darker", 0xB5C3C4), Map.entry("lapis", 0x3472C5), Map.entry("netherite", 0x5C5356),
+            Map.entry("netherite_darker", 0x3B3031), Map.entry("quartz", 0xFFFFFF), Map.entry("redstone", 0xFC2609),
+            Map.entry("resin", 0xFFA02C));
     /** Wyglad zbroi bez zadnej warstwy: nic nie rysuje na postaci. */
     public static final Key HIDDEN_ASSET = Key.key("mcmodels", "hidden");
     public static final int DEFAULT_LEATHER = 0xA06540;
@@ -37,6 +48,12 @@ public final class ArmorPack {
     public static boolean available(String material, ArmorPiece piece) {
         if (material.equals(ELYTRA) || piece.wing()) return material.equals(ELYTRA) && piece.wing();
         return MATERIALS.contains(material) && (!material.equals("turtle_scute") || piece == ArmorPiece.HELMET);
+    }
+
+    /** Kolor ozdoby z danego materialu na danej zbroi; nieznany material (z innej paczki) = jasnoszary. */
+    public static int trimColor(String trimMaterial, String armorMaterial) {
+        Integer own = trimMaterial.equals(armorMaterial) ? TRIM_COLORS.get(trimMaterial + "_darker") : null;
+        return own != null ? own : TRIM_COLORS.getOrDefault(trimMaterial, 0xE0E0E0);
     }
 
     public static String itemModel(String material, ArmorPiece piece, boolean own) {
@@ -66,6 +83,19 @@ public final class ArmorPack {
                 }
             }
         }
+        for (String trim : TRIMS) {
+            String name = "trim_" + trim;
+            for (boolean legs : new boolean[]{false, true}) sources.add(atlasSource(texture(name, legs)));
+            for (ArmorPiece piece : ArmorPiece.values()) {
+                if (piece.wing()) continue;
+                String path = name + "_" + piece.key();
+                out.put("assets/mcmodels/models/armor/" + path + ".json", model(name, piece, false).toString());
+                for (boolean own : new boolean[]{false, true}) {
+                    out.put("assets/mcmodels/items/" + itemModel(name, piece, own) + ".json",
+                            definition("mcmodels:armor/" + path, true, own).toString());
+                }
+            }
+        }
         JsonObject atlas = new JsonObject();
         atlas.add("sources", sources);
         // atlasy z paczek sa laczone z atlasem gry
@@ -76,6 +106,7 @@ public final class ArmorPack {
 
     private static String texture(String name, boolean legs) {
         if (name.equals(ELYTRA)) return "minecraft:entity/equipment/wings/elytra";
+        if (name.startsWith("trim_")) return "minecraft:trims/entity/" + (legs ? "humanoid_leggings/" : "humanoid/") + name.substring(5);
         return "minecraft:entity/equipment/" + (legs ? "humanoid_leggings/" : "humanoid/") + name;
     }
 
@@ -123,7 +154,8 @@ public final class ArmorPack {
         if (leather) tex.addProperty("1", texture("leather_overlay", legs));
         root.add("textures", tex);
         JsonArray elements = new JsonArray();
-        addElements(elements, piece, 0, 0f);
+        // ozdoba lezy tuz nad zbroja (i nad druga warstwa skory)
+        addElements(elements, piece, 0, material.startsWith("trim_") ? 0.08f : 0f);
         if (leather) addElements(elements, piece, 1, 0.03f);
         root.add("elements", elements);
         return root;

@@ -36,7 +36,7 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 - 🧍 **Modele 3D zamiast postaci gracza** — każda część modelu to osobna encja `ItemDisplay`, sterowana przez serwer.
 - 🎨 **Skórki 2D 64×64** wyświetlane jako model 3D (klasyczna i slim budowa ciała).
 - 🗡️ **Przedmiot w dłoni** (główna i druga ręka) porusza się razem z ręką i zmienia się od razu po zmianie slotu, podniesieniu, wyrzuceniu czy zamianie rąk (F).
-- 🛡️ **Zbroja na modelu** — noszona zbroja (skóra z kolorem farby, kolczuga, miedź, żelazo, złoto, diament, netheryt, skorupa żółwia) dopasowuje się do kształtu każdego modelu, także wgranego, razem z blaskiem zaklęć. Elytra składa się i rozkłada jak w grze, a dynia czy głowa moba siedzi na głowie modelu.
+- 🛡️ **Zbroja na modelu** — noszona zbroja (skóra z kolorem farby, kolczuga, miedź, żelazo, złoto, diament, netheryt, skorupa żółwia) dopasowuje się do kształtu każdego modelu, także wgranego, razem z ozdobami (armor trims) i blaskiem zaklęć. Elytra składa się i rozkłada jak w grze, a dynia czy głowa moba siedzi na głowie modelu.
 - 👊 **Zamach ręki** przy uderzeniu, kopaniu, stawianiu bloku i użyciu przedmiotu.
 - 🎯 **Trafienia w to, co widać**: ciosy i pociski trafiają także w części modelu wystające poza zwykłą postać. Zwykła postać jest nadal na miejscu, więc działa też popychanie i normalne obrażenia.
 - 🏃 **Kroki dopasowane do prędkości**: długość i tempo kroku wynikają z prawdziwego ruchu, a przy cofaniu model idzie tyłem.
@@ -299,7 +299,7 @@ Gotowy plik: `build/libs/McModels.jar`.
 
 ## Ograniczenia
 
-- Na modelu nie widać ozdób zbroi (armor trims). Model z własnymi skrzydłami (smok) lata na nich zamiast na elytrze.
+- Model z własnymi skrzydłami (smok) lata na nich zamiast na elytrze.
 - W pierwszej osobie nie widać pustej ręki (gra nie rysuje jej niewidzialnej postaci); przedmioty w dłoni widać normalnie.
 - Gracz musi przyjąć paczkę zasobów, żeby widzieć modele 3D.
 - W widoku F5 właściciela przedmiot w dłoni rysuje jego własna gra; plugin dopasowuje do niego rękę modelu (patrz [Przedmiot w dłoni](#przedmiot-w-dłoni)). Tak samo dynia lub głowa moba stoi wtedy na wysokości głowy zwykłej postaci.
