@@ -826,6 +826,12 @@ public final class PlayerDisplayManager {
         return now;
     }
 
+    /** Cien modelu; niewidzialny gracz go nie rzuca, bo zdradzalby jego miejsce. */
+    private float shadow(Player player, ActiveModel am) {
+        if (isInvisible(player)) return 0f;
+        return clamp(am.rig.reach * HEIGHT_FACTOR * am.rig.spec.scale / 16f * 0.55f, 0.5f, 1f) * (float) settings.modelScale;
+    }
+
     private static boolean isInvisible(Player p) {
         return p.isInvisible() || p.hasPotionEffect(PotionEffectType.INVISIBILITY);
     }
@@ -969,7 +975,7 @@ public final class PlayerDisplayManager {
             am.root = spawnRoot(world, loc);
             am.ownRoot = spawnRoot(world, loc);
             // cien pod stopami, jak u zwyklych postaci
-            am.root.setShadowRadius(clamp(am.rig.reach * HEIGHT_FACTOR * am.rig.spec.scale / 16f * 0.55f, 0.5f, 1f) * (float) settings.modelScale);
+            am.root.setShadowRadius(shadow(player, am));
             am.root.setShadowStrength(1f);
             for (int ri = 0; ri < am.renderParts.size(); ri++) {
                 ResourcePackBuilder.RenderPart rp = am.renderParts.get(ri);
@@ -1791,6 +1797,8 @@ public final class PlayerDisplayManager {
         updateFlash(am);
         boolean scaleChanged = am.lastScale != scalePx;
         am.lastScale = scalePx;
+        float shadow = shadow(player, am);
+        if (am.root.getShadowRadius() != shadow) am.root.setShadowRadius(shadow);
         updateArmor(player, am);
         Vector3f tmpV = new Vector3f();
         int others = am.viewers;
