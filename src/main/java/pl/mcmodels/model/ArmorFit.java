@@ -18,7 +18,11 @@ import java.util.Set;
  */
 final class ArmorFit {
     /** Element zbroi: czesc modelu, do ktorej jest przyczepiony, i jego granice w ukladzie modelu (px). */
-    record Fitted(ArmorPiece piece, int part, float[] from, float[] to) {}
+    record Fitted(ArmorPiece piece, int part, float[] from, float[] to, float[] rotation) {
+        Fitted(ArmorPiece piece, int part, float[] from, float[] to) {
+            this(piece, part, from, to, null);
+        }
+    }
 
     /** Kostka nalezy do bryly czesci, gdy ma co najmniej taki ulamek objetosci najwiekszej kostki. */
     private static final float CORE_VOLUME = 0.45f;
@@ -35,7 +39,7 @@ final class ArmorFit {
             for (int i = 0; i < spec.parts.size(); i++) {
                 if (!spec.parts.get(i).name.equals(a.part)) continue;
                 custom.add(a.piece);
-                out.add(new Fitted(a.piece, i, a.from, a.to));
+                out.add(new Fitted(a.piece, i, a.from, a.to, a.rotation));
                 break;
             }
         }
@@ -57,6 +61,7 @@ final class ArmorFit {
         mirror(auto, ArmorPiece.LEG_RIGHT, ArmorPiece.LEG_LEFT);
         mirror(auto, ArmorPiece.BOOT_RIGHT, ArmorPiece.BOOT_LEFT);
         for (Fitted f : auto) if (!custom.contains(f.piece())) out.add(f);
+        if (!custom.contains(ArmorPiece.WING_LEFT)) wings(out, spec, head, armR, armL, legR, legL);
         return out;
     }
 
@@ -84,6 +89,71 @@ final class ArmorFit {
                 new float[]{b[3] + side, y1 + up, b[5] + side}));
     }
 
+    /**
+     * Skrzydla elytry (jak w grze: 12x22x4 px, zawieszone 5 px od osi plecow) w skali tulowia, za wszystkim, co model
+     * ma na plecach. Model z wlasnymi skrzydlami lata na nich i elytry nie potrzebuje.
+     */
+    private static void wings(List<Fitted> out, ModelSpec spec, int... limbs) {
+        for (ModelSpec.Part p : spec.parts) {
+            String n = p.name.toLowerCase(java.util.Locale.ROOT);
+            if (n.contains("wing") || n.contains("skrzyd")) return;
+        }
+        // skrzydla wisza tam, gdzie napiersnik (wieloczesciowy: obrys wszystkich elementow)
+        float[] b = null;
+        int body = -1;
+        for (Fitted f : out) {
+            if (f.piece() != ArmorPiece.CHEST || body >= 0 && f.part() != body) continue;
+            body = f.part();
+            if (b == null) b = new float[]{Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+            for (int k = 0; k < 3; k++) {
+                b[k] = Math.min(b[k], f.from()[k] + 0.9f);
+                b[k + 3] = Math.max(b[k + 3], f.to()[k] - 0.9f);
+            }
+        }
+        if (b == null) return;
+        float mid = (b[0] + b[3]) / 2f, back = b[5];
+        for (ModelSpec.Cube c : withDetails(spec, body)) {
+            float lo = Math.min(c.from[1], c.to[1]), hi = Math.max(c.from[1], c.to[1]);
+            float x0 = Math.min(c.from[0], c.to[0]), x1 = Math.max(c.from[0], c.to[0]);
+            // liczy sie to, co lezy na srodku plecow, a nie np. kolce na barkach
+            if (hi < (b[1] + b[4]) / 2f || lo > b[4] || x1 < mid - 1f || x0 > mid + 1f) continue;
+            back = Math.max(back, Math.max(c.from[2], c.to[2]));
+        }
+        // garb i biodra nizej na plecach: zlozona elytra odchyla sie o 15 stopni, wiec im nizej, tym wiecej jest miejsca
+        float push = back;
+        for (int i = 0; i < spec.parts.size(); i++) {
+            ModelSpec.Part p = spec.parts.get(i);
+            if (Sway.defaultAmount(p.name) > 0f || inside(spec, i, limbs)) continue;
+            for (ModelSpec.Cube c : p.cubes) {
+                float hi = Math.max(c.from[1], c.to[1]);
+                float x0 = Math.min(c.from[0], c.to[0]), x1 = Math.max(c.from[0], c.to[0]);
+                if (c.rotated() || hi < b[1] - (b[4] - b[1]) || x1 < mid - 1f || x0 > mid + 1f) continue;
+                push = Math.max(push, Math.max(c.from[2], c.to[2]) - 0.268f * Math.max(0f, b[4] - hi) + 0.6f);
+            }
+        }
+        back = Math.min(push, back + 4f);
+        float w = Math.max(0.7f, Math.min(1.9f, (b[3] - b[0]) / 8f));
+        float top = b[4], h = Math.max(0.7f, Math.min(1.7f, ((b[4] - b[1]) / 12f + w) / 2f));
+        // konce skrzydel nie wchodza w ziemie
+        h = Math.max(0.5f, Math.min(h, (top - 1f) / 21f));
+        float arm = 5f * w, z0 = back - 0.8f, z1 = back + 3.2f;
+        // uklad modelu: +X = prawa strona postaci; kazde skrzydlo wisi od swojego barku w strone kregoslupa
+        out.add(new Fitted(ArmorPiece.WING_LEFT, body, new float[]{mid - arm - w, top - 21f * h, z0}, new float[]{mid - arm + 11f * w, top + h, z1}));
+        // odrobine inna glebokosc: skrzydla zachodza na siebie i nie moga migotac
+        out.add(new Fitted(ArmorPiece.WING_RIGHT, body, new float[]{mid + arm - 11f * w, top - 21f * h, z0 + 0.06f}, new float[]{mid + arm + w, top + h, z1 + 0.06f}));
+    }
+
+    /** Czy czesc jest jedna z podanych albo ich potomkiem. */
+    private static boolean inside(ModelSpec spec, int part, int[] roots) {
+        for (int steps = 0; part >= 0 && steps <= spec.parts.size(); steps++) {
+            for (int r : roots) if (r == part) return true;
+            String parent = spec.parts.get(part).parent;
+            part = -1;
+            for (int i = 0; parent != null && i < spec.parts.size(); i++) if (spec.parts.get(i).name.equals(parent)) part = i;
+        }
+        return false;
+    }
+
     /** Kostki czesci i jej nieruchomych potomkow (np. opaska na glowie). */
     private static List<ModelSpec.Cube> withDetails(ModelSpec spec, int part) {
         List<ModelSpec.Cube> out = new ArrayList<>(spec.parts.get(part).cubes);
@@ -109,7 +179,7 @@ final class ArmorFit {
         // drugi przebieg lapie detale przyczepione do detali (np. palce do stopy)
         for (int n = 0; n < cubes.size() * 2; n++) {
             ModelSpec.Cube c = cubes.get(n % cubes.size());
-            if (c.rotation != null && c.rotation.angle != 0f) continue;
+            if (c.rotated()) continue;
             float[] lo = new float[3], hi = new float[3];
             boolean touches = true;
             for (int k = 0; k < 3; k++) {
@@ -185,7 +255,7 @@ final class ArmorFit {
         float best = 0f;
         for (int pass = 0; pass < 2 && in.isEmpty(); pass++) {
             for (ModelSpec.Cube c : cubes) {
-                if (c.rotation != null && c.rotation.angle != 0f && pass == 0) continue;
+                if (c.rotated() && pass == 0) continue;
                 float lo = Math.min(c.from[1], c.to[1]), hi = Math.max(c.from[1], c.to[1]);
                 float common = Math.min(hi, y1) - Math.max(lo, y0);
                 // kostka ma lezec glownie w pasie albo zajmowac jego spora czesc

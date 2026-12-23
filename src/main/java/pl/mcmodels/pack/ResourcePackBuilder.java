@@ -37,39 +37,18 @@ public final class ResourcePackBuilder {
 
     public record PackData(byte[] zip, String sha1, int modelCount, int partCount) {}
 
-    /** Pojedynczy ItemDisplay: czesc modelu + grupa kostek + przesuniecie w przestrzeni czesci (px). */
-    public record RenderPart(int partIndex, float[] shift) {}
+    /** Pojedynczy ItemDisplay: czesc modelu + grupa kostek [fromCube, toCube) + przesuniecie w przestrzeni czesci (px). */
+    public record RenderPart(int partIndex, float[] shift, int fromCube, int toCube) {}
 
     private ResourcePackBuilder() {}
 
     // ------------------------------------------------------------ podzial na grupy
 
-    private static float[] cubeBoundsMin(ModelSpec.Cube c, float[] pivot, float[] shift) {
-        float[] mn = new float[3];
-        for (int k = 0; k < 3; k++) {
-            mn[k] = Math.min(c.from[k], c.to[k]) - pivot[k] + shift[k];
-        }
-        return mn;
-    }
-
-    private static float[] cubeBoundsMax(ModelSpec.Cube c, float[] pivot, float[] shift) {
-        float[] mx = new float[3];
-        for (int k = 0; k < 3; k++) {
-            mx[k] = Math.max(c.from[k], c.to[k]) - pivot[k] + shift[k];
-        }
-        return mx;
-    }
-
-    /** Granice kostki w ukladzie czesci (bez przesuniecia), z uwzglednieniem origin rotacji. */
+    /** Granice kostki w ukladzie czesci (bez przesuniecia); os obrotu kostki moze lezec poza zakresem. */
     private static void expandBounds(ModelSpec.Cube c, float[] pivot, float[] mn, float[] mx) {
         for (int k = 0; k < 3; k++) {
             float lo = Math.min(c.from[k], c.to[k]) - pivot[k];
             float hi = Math.max(c.from[k], c.to[k]) - pivot[k];
-            if (c.rotation != null) {
-                float o = c.rotation.origin[k] - pivot[k];
-                lo = Math.min(lo, o);
-                hi = Math.max(hi, o);
-            }
             mn[k] = Math.min(mn[k], lo);
             mx[k] = Math.max(mx[k], hi);
         }
@@ -120,7 +99,7 @@ public final class ResourcePackBuilder {
                     if (lower > upper) shift[k] = lower;
                     else shift[k] = Math.max(lower, Math.min(upper, 0f));
                 }
-                out.add(new RenderPart(pi, shift));
+                out.add(new RenderPart(pi, shift, start, end));
                 start = end;
             }
         }
@@ -167,13 +146,11 @@ public final class ResourcePackBuilder {
                     RenderPart rp = renderParts.get(ri);
                     ModelSpec.Part part = spec.parts.get(rp.partIndex());
                     String path = id + "_r" + ri;
-                    JsonObject modelJson = buildPartModelJson(id, spec, part, part.pivot, rp.shift(), false);
+                    // jeden model z tintindex; o tym, czy to kopia dla wlasciciela, decyduje zabarwienie z definicji
+                    JsonObject modelJson = buildPartModelJson(id, spec, part, rp, true);
                     put(zip, "assets/" + NS + "/models/mm/" + path + ".json", modelJson.toString().getBytes(StandardCharsets.UTF_8));
-                    put(zip, "assets/" + NS + "/items/mm_" + path + ".json", itemDefinition(NS + ":mm/" + path).getBytes(StandardCharsets.UTF_8));
-                    // kopia dla wlasciciela: model z tintindex + definicja z zabarwieniem stalym
-                    JsonObject ownModelJson = buildPartModelJson(id, spec, part, part.pivot, rp.shift(), true);
-                    put(zip, "assets/" + NS + "/models/mmt/" + path + ".json", ownModelJson.toString().getBytes(StandardCharsets.UTF_8));
-                    put(zip, "assets/" + NS + "/items/mmt_" + path + ".json", tintedItemDefinition(NS + ":mmt/" + path).getBytes(StandardCharsets.UTF_8));
+                    put(zip, "assets/" + NS + "/items/mm_" + path + ".json", tintedItemDefinition(NS + ":mm/" + path, 0xFFFFFFFF).getBytes(StandardCharsets.UTF_8));
+                    put(zip, "assets/" + NS + "/items/mmt_" + path + ".json", tintedItemDefinition(NS + ":mm/" + path, OWN_COPY_TINT).getBytes(StandardCharsets.UTF_8));
                     partCount++;
                 }
                 // ikona do menu (zlozony model w pozycji neutralnej)
@@ -281,16 +258,16 @@ public final class ResourcePackBuilder {
     // prawie biale, aby z shaderami (Iris), ktore pomijaja item.vsh, kopia nie byla zabarwiona
     public static final int OWN_COPY_TINT = 0xFFFEFFFD;
 
-    /** Definicja przedmiotu z trybem "constant" - kolor wierzcholkow rgb(254, 255, 253) dla wlasnej kopii. */
-    public static String tintedItemDefinition(String model) {
+    /** Definicja przedmiotu z zabarwieniem: domyslnym albo z barwy (dyed_color), ktora czerwieni zranionego. */
+    public static String tintedItemDefinition(String model, int color) {
         JsonObject root = new JsonObject();
         JsonObject m = new JsonObject();
         m.addProperty("type", "minecraft:model");
         m.addProperty("model", model);
         JsonArray tints = new JsonArray();
         JsonObject tint = new JsonObject();
-        tint.addProperty("type", "minecraft:constant");
-        tint.addProperty("value", OWN_COPY_TINT);
+        tint.addProperty("type", "minecraft:dye");
+        tint.addProperty("default", color);
         tints.add(tint);
         m.add("tints", tints);
         root.add("model", m);
@@ -318,10 +295,11 @@ public final class ResourcePackBuilder {
     }
 
     /** Model pojedynczej grupy kostek czesci; wspolrzedne = kostka - pivot + shift, przyciete do [-16, 32]. */
-    private static JsonObject buildPartModelJson(String modelId, ModelSpec spec, ModelSpec.Part part, float[] pivot, float[] shift, boolean tinted) {
+    private static JsonObject buildPartModelJson(String modelId, ModelSpec spec, ModelSpec.Part part, RenderPart rp, boolean tinted) {
+        float[] pivot = part.pivot, shift = rp.shift();
         JsonObject root = baseModel(spec, modelId);
         JsonArray elements = new JsonArray();
-        for (ModelSpec.Cube cube : part.cubes) {
+        for (ModelSpec.Cube cube : part.cubes.subList(rp.fromCube(), Math.min(rp.toCube(), part.cubes.size()))) {
             float[] off = new float[3];
             for (int k = 0; k < 3; k++) {
                 float pv = pivot != null && k < pivot.length ? pivot[k] : 0f;
@@ -423,20 +401,28 @@ public final class ResourcePackBuilder {
         }
         eo.add("from", from);
         eo.add("to", to);
+        if (cube.glow) eo.addProperty("light_emission", 15);
         if (cube.rotation != null) {
             JsonObject ro = new JsonObject();
             JsonArray origin = new JsonArray();
             for (int k = 0; k < 3; k++) {
-                float o = clamp(cube.rotation.origin[k] * fs + off[k], LIMIT_LOW, LIMIT_HIGH);
+                float o = cube.rotation.origin[k] * fs + off[k];
                 if (rot180 && k != 1) o = 16f - o;
                 origin.add(ModelSpec.round(o));
             }
             ro.add("origin", origin);
-            ro.addProperty("axis", cube.rotation.axis);
-            float angle = cube.rotation.angle;
             // obrot o 180 wokol Y zmienia znak katow wokol osi X i Z
-            if (rot180 && !"y".equals(cube.rotation.axis)) angle = -angle;
-            ro.addProperty("angle", ModelSpec.round(angle));
+            if (cube.rotation.euler != null) {
+                float[] e = cube.rotation.euler;
+                ro.addProperty("x", ModelSpec.round(rot180 ? -e[0] : e[0]));
+                ro.addProperty("y", ModelSpec.round(e[1]));
+                ro.addProperty("z", ModelSpec.round(rot180 ? -e[2] : e[2]));
+            } else {
+                float angle = cube.rotation.angle;
+                if (rot180 && !"y".equals(cube.rotation.axis)) angle = -angle;
+                ro.addProperty("axis", cube.rotation.axis);
+                ro.addProperty("angle", ModelSpec.round(angle));
+            }
             ro.addProperty("rescale", false);
             eo.add("rotation", ro);
         }

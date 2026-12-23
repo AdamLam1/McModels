@@ -103,6 +103,7 @@ public final class PlayerDisplayManager {
     /** Znacznik kopii zbroi bez wygladu wyslanej do klienta wlasciciela. */
     private final NamespacedKey armorMark;
     private long ticks;
+    private final BodyMask mask = new BodyMask();
 
     public PlayerDisplayManager(McModelsPlugin plugin, Settings settings, CatalogManager catalog) {
         this.plugin = plugin;
@@ -113,7 +114,47 @@ public final class PlayerDisplayManager {
 
     // ------------------------------------------------------------ szkielet modelu
 
-    private record AnimEntry(ModelAnimation anim, ModelAnimation.Kind kind, int[] partIdx) {}
+    /** @param roles role czesci (0..5), ktorymi rusza animacja; kodowy ruch tych czesci jest wtedy wylaczany */
+    /** @param stride dlugosc kroku (px na jeden pelny cykl animacji chodu) albo 0, gdy animacja nie rusza stopami */
+    private record AnimEntry(ModelAnimation anim, ModelAnimation.Kind kind, int[] partIdx, boolean[] roles, float stride) {}
+
+    /** Trwajaca animacja jednorazowa (atak, skok, obrazenia, smierc, gest, emotka). */
+    private static final class Play {
+        AnimEntry entry;
+        float time;
+        /** Wygaszanie po przerwaniu: 1 = gra w pelni, 0 = koniec. */
+        float fade = 1f;
+        boolean stopping;
+
+        void start(AnimEntry e) {
+            entry = e;
+            time = 0f;
+            fade = 1f;
+            stopping = false;
+        }
+
+        boolean active() {
+            return entry != null;
+        }
+
+        /** Plynne wejscie i zejscie animacji, ktora zastepuje inne. */
+        float weight() {
+            if (!entry.anim().override) return 1f;
+            float w = Math.min(1f, (time + 0.05f) / FADE);
+            if ("once".equalsIgnoreCase(entry.anim().loop)) w = Math.min(w, (entry.anim().effectiveLength() - time) / FADE);
+            return Math.max(0f, w) * fade;
+        }
+
+        void advance(float dt) {
+            if (entry == null) return;
+            time += dt;
+            if (stopping) fade -= dt / FADE;
+            if (fade <= 0f || entry.anim().wrapTime(time) < 0f) entry = null;
+        }
+    }
+
+    /** Czas przejscia miedzy animacjami (s). */
+    private static final float FADE = 0.15f;
 
     /** Niezmienne dane szkieletu wyznaczane raz dla modelu. */
     private static final class Rig {
@@ -134,10 +175,24 @@ public final class PlayerDisplayManager {
         final float[] gripR, gripL;
         /** O ile (radiany) uniesc reke trzymajaca przedmiot, zeby przy dlugich rekach nie wlokl sie po ziemi. */
         final float liftR, liftL;
+        /** Jaka czesc skretu rak do srodka z pozy gracza wystarcza, zeby dlugie rece spotkaly sie przed tulowiem, a nie za nim. */
+        final float cross;
         final List<ArmorFit.Fitted> armor;
+        /** Granice helmu na glowie (px) albo null. */
+        final float[] headBox;
+        /** Czesci chowane, gdy gracz ma elytre. */
+        final boolean[] cape;
         final List<AnimEntry> anims = new ArrayList<>();
-        /** [rodzaj animacji][rola 0..5] - kodowa animacja tego rodzaju jest zastapiona animacja z Blockbench. */
-        final boolean[][] suppress = new boolean[ModelAnimation.Kind.values().length][6];
+        final java.util.EnumMap<ModelAnimation.Kind, List<AnimEntry>> byKind = new java.util.EnumMap<>(ModelAnimation.Kind.class);
+        /** Nogi, ich potomkowie i przodkowie: w marszu atak ich nie rusza, zeby postac nie slizgala sie po ziemi. */
+        final boolean[] lower;
+        /** Nogi z potomkami. */
+        final boolean[] leg;
+        /** Granice kostek czesci, w ktore mozna trafic (px, uklad czesci); null = nie trafia sie w nia (blask, wlosy). */
+        final float[][] hitBox;
+        /** Najdalszy punkt sylwetki od osi postaci (px, w poziomie). */
+        final float reach;
+        final Sway sway;
 
         Rig(ModelSpec spec) {
             this.spec = spec;
@@ -193,7 +248,7 @@ public final class PlayerDisplayManager {
             int[] pos = {0};
             for (int i = 0; i < n; i++) visit(i, done, pos);
             topPx = top;
-            h = Math.max(0.25f, Math.min(8f, top / 32f));
+            h = Math.max(0.25f, Math.min(8f, (spec.height > 0f ? spec.height : top) / 32f));
             body = find(BODY, true);
             head = find(HEAD, false);
             armR = find(ARM_R, false);
@@ -213,23 +268,176 @@ public final class PlayerDisplayManager {
             }
             gripR = armR < 0 ? null : (itemR >= 0 ? pivot[itemR] : handR);
             gripL = armL < 0 ? null : (itemL >= 0 ? pivot[itemL] : handL);
+            cross = Math.min(crossing(armR, gripR), crossing(armL, gripL));
             liftR = holdLift(armR, gripR);
             liftL = holdLift(armL, gripL);
+            cape = new boolean[n];
+            for (int i : order) {
+                String name = spec.parts.get(i).name.toLowerCase(java.util.Locale.ROOT);
+                cape[i] = name.contains("cape") || name.contains("peleryna") || parent[i] >= 0 && cape[parent[i]];
+            }
             armor = ArmorFit.fit(spec, head, body, armR, armL, find(LEG_R, false), find(LEG_L, false));
+            float[] hb = null;
+            for (ArmorFit.Fitted f : armor) {
+                if (f.piece() != ModelSpec.ArmorPiece.HELMET || f.part() != head) continue;
+                hb = new float[]{f.from()[0], f.from()[1], f.from()[2], f.to()[0], f.to()[1], f.to()[2]};
+                break;
+            }
+            headBox = hb;
+            lower = new boolean[n];
+            leg = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                for (int a = i; a >= 0; a = parent[a]) if (role[a] == LEG_R || role[a] == LEG_L) lower[i] = leg[i] = true;
+                if (role[i] == LEG_R || role[i] == LEG_L) for (int a = parent[i]; a >= 0; a = parent[a]) lower[a] = true;
+            }
             // animacje z Blockbench
             for (ModelAnimation a : spec.animations) {
                 ModelAnimation.Kind kind = a.kind();
                 if (kind == null || a.bones.isEmpty()) continue;
                 int[] idx = new int[a.bones.size()];
+                boolean[] roles = new boolean[6];
                 for (int b = 0; b < idx.length; b++) {
                     Integer pi = index.get(a.bones.get(b).part);
                     idx[b] = pi == null ? -1 : pi;
-                    if (pi != null && kind != ModelAnimation.Kind.IDLE && kind != ModelAnimation.Kind.LOOP && role[pi] <= LEG_L) {
-                        suppress[kind.ordinal()][role[pi]] = true;
+                    if (pi != null && role[pi] <= LEG_L) roles[role[pi]] = true;
+                }
+                // atak i kucanie zastepujace cala poze: bez kodowego zamachu i pochylenia
+                if (a.override && (kind == ModelAnimation.Kind.ATTACK || kind == ModelAnimation.Kind.SNEAK)) java.util.Arrays.fill(roles, true);
+                AnimEntry e = new AnimEntry(a, kind, idx, roles, 0f);
+                if (kind == ModelAnimation.Kind.WALK || kind == ModelAnimation.Kind.RUN || kind == ModelAnimation.Kind.SNEAK_WALK) {
+                    e = new AnimEntry(a, kind, idx, roles, stride(e));
+                }
+                anims.add(e);
+                byKind.computeIfAbsent(kind, x -> new ArrayList<>()).add(e);
+            }
+            Matrix4f[] still = pose(this, new float[n][3], new float[n][3], new float[n][], null);
+            Vector3f[] centers = new Vector3f[n], pivots = new Vector3f[n];
+            float[] amounts = new float[n];
+            boolean[] underHead = new boolean[n], walked = new boolean[n];
+            hitBox = new float[n][];
+            float far = 0f;
+            for (int i = 0; i < n; i++) {
+                ModelSpec.Part p = spec.parts.get(i);
+                for (int a = i; a >= 0; a = parent[a]) underHead[i] |= role[a] == HEAD;
+                amounts[i] = Float.isNaN(p.sway) ? Sway.defaultAmount(p.name) : p.sway;
+                pivots[i] = still[i].transformPosition(new Vector3f(pivot[i][0], pivot[i][1], pivot[i][2]));
+                float[] box = bounds(p.cubes);
+                if (box == null) continue;
+                centers[i] = still[i].transformPosition(new Vector3f((box[0] + box[3]) / 2f, (box[1] + box[4]) / 2f, (box[2] + box[5]) / 2f));
+                boolean solid = !p.glow && !p.name.toLowerCase(Locale.ROOT).startsWith("fx") && p.cubes.stream().anyMatch(c -> !c.glow);
+                if (!solid || amounts[i] > 0f && !p.name.toLowerCase(Locale.ROOT).matches("(tail|ogon).*")) continue;
+                hitBox[i] = box;
+                Vector3f v = new Vector3f();
+                for (int c = 0; c < 8; c++) {
+                    still[i].transformPosition(v.set(box[(c & 1) * 3], box[1 + (c >> 1 & 1) * 3], box[2 + (c >> 2) * 3]));
+                    far = Math.max(far, (float) Math.hypot(v.x, v.z));
+                }
+            }
+            reach = far;
+            for (AnimEntry e : anims) {
+                if (e.kind() != ModelAnimation.Kind.WALK && e.kind() != ModelAnimation.Kind.RUN) continue;
+                for (int i : e.partIdx()) if (i >= 0) walked[i] = true;
+            }
+            sway = Sway.build(parent, underHead, still, centers, pivots, amounts, walked);
+        }
+
+        /** Granice kostek razem z ich wlasnym obrotem. */
+        private static float[] bounds(List<ModelSpec.Cube> cubes) {
+            if (cubes.isEmpty()) return null;
+            float[] b = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+            Vector3f v = new Vector3f();
+            for (ModelSpec.Cube c : cubes) {
+                Matrix4f m = new Matrix4f();
+                if (c.rotated()) {
+                    float[] o = c.rotation.origin, e = c.rotation.euler;
+                    if (e == null) {
+                        e = new float[3];
+                        e["x".equals(c.rotation.axis) ? 0 : "z".equals(c.rotation.axis) ? 2 : 1] = c.rotation.angle;
+                    }
+                    m.translate(o[0], o[1], o[2]).rotateZYX(e[2] * DEG, e[1] * DEG, e[0] * DEG).translate(-o[0], -o[1], -o[2]);
+                }
+                for (int k = 0; k < 8; k++) {
+                    m.transformPosition(v.set((k & 1) == 0 ? c.from[0] : c.to[0], (k & 2) == 0 ? c.from[1] : c.to[1], (k & 4) == 0 ? c.from[2] : c.to[2]));
+                    for (int a = 0; a < 3; a++) {
+                        b[a] = Math.min(b[a], v.get(a));
+                        b[a + 3] = Math.max(b[a + 3], v.get(a));
                     }
                 }
-                anims.add(new AnimEntry(a, kind, idx));
             }
+            return b;
+        }
+
+        /**
+         * Dlugosc kroku animacji: z jaka predkoscia stopa stojaca na ziemi odjezdza do tylu. Dzieki temu chod
+         * da sie odtwarzac tak szybko, jak porusza sie postac, i stopy nie slizgaja sie po ziemi.
+         */
+        private float stride(AnimEntry e) {
+            float len = e.anim().effectiveLength();
+            if (len < 0.05f) return 0f;
+            final int steps = 64;
+            float sum = 0f;
+            int cnt = 0;
+            for (int leg : new int[]{LEG_R, LEG_L}) {
+                int foot = -1;
+                float low = Float.MAX_VALUE;
+                float[] box = null;
+                for (int i = 0; i < n; i++) {
+                    boolean mine = false;
+                    for (int a = i; a >= 0; a = parent[a]) mine |= role[a] == leg;
+                    float[] b = mine ? bounds(spec.parts.get(i).cubes) : null;
+                    if (b != null && b[1] < low - 0.01f) {
+                        low = b[1];
+                        foot = i;
+                        box = b;
+                    }
+                }
+                if (foot < 0) continue;
+                float[] y = new float[steps], z = new float[steps];
+                float mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
+                for (int t = 0; t < steps; t++) {
+                    float[][] r = new float[n][3], q = new float[n][3], sc = new float[n][];
+                    new Layers(new Molang.Ctx(), r, q, sc, new ArrayList<>()).add(e, len * t / steps, 1f, null);
+                    Vector3f v = pose(this, r, q, sc, null)[foot]
+                            .transformPosition(new Vector3f((box[0] + box[3]) / 2f, box[1], (box[2] + box[5]) / 2f));
+                    y[t] = v.y;
+                    z[t] = v.z;
+                    mn = Math.min(mn, v.y);
+                    mx = Math.max(mx, v.y);
+                }
+                float floor = mn + (mx - mn) * 0.2f + 0.1f;
+                for (int t = 0; t < steps; t++) {
+                    int next = (t + 1) % steps;
+                    float v = z[next] - z[t];
+                    if (y[t] > floor || y[next] > floor || v <= 0f) continue;
+                    sum += v * steps;
+                    cnt++;
+                }
+            }
+            float px = cnt < 6 ? 0f : sum / cnt;
+            return px < 6f ? 0f : px;
+        }
+
+        /** Macierze czesci (uklad modelu): spoczynek + animacje Blockbench + bezwladnosc luznych czesci. */
+        static Matrix4f[] pose(Rig rig, float[][] rot, float[][] pos, float[][] scale, Quaternionf[] loose) {
+            Matrix4f[] nf = new Matrix4f[rig.n];
+            for (int idx = 0; idx < rig.n; idx++) {
+                int i = rig.order[idx];
+                Matrix4f m = rig.parent[i] >= 0 ? new Matrix4f(nf[rig.parent[i]]) : new Matrix4f();
+                float[] pv = rig.pivot[i];
+                float[] rs = rig.rest[i];
+                m.translate(pv[0] + pos[i][0], pv[1] + pos[i][1], pv[2] + pos[i][2]);
+                if (loose != null && loose[i] != null) m.rotate(loose[i]);
+                float rx = rs[0] + rot[i][0], ry = rs[1] + rot[i][1], rz = rs[2] + rot[i][2];
+                if (rx != 0f || ry != 0f || rz != 0f) m.rotateZYX(rz * DEG, ry * DEG, rx * DEG);
+                if (scale[i] != null) m.scale(nonZero(scale[i][0]), nonZero(scale[i][1]), nonZero(scale[i][2]));
+                m.translate(-pv[0], -pv[1], -pv[2]);
+                nf[i] = m;
+            }
+            return nf;
+        }
+
+        List<AnimEntry> of(ModelAnimation.Kind kind) {
+            return byKind.getOrDefault(kind, List.of());
         }
 
         private void visit(int i, boolean[] done, int[] pos) {
@@ -255,6 +463,13 @@ public final class PlayerDisplayManager {
             float len = pivot[arm][1] - grip[1];
             if (len < LONG_ARM || grip[1] >= HOLD_HEIGHT) return 0f;
             return (float) Math.acos(clamp((pivot[arm][1] - HOLD_HEIGHT) / len, 0.5f, 1f));
+        }
+
+        private float crossing(int arm, float[] grip) {
+            if (arm < 0) return 1f;
+            float len = pivot[arm][1] - grip[1];
+            // gracz: bark 5 px od osi, reka 10 px
+            return len < LONG_ARM ? 1f : clamp(Math.abs(pivot[arm][0]) / len * 2f, 0.25f, 1f);
         }
 
         /** Domyslny punkt chwytu: dolny koniec reki, przy przedniej scianie (jak w modelu gracza). */
@@ -312,9 +527,46 @@ public final class PlayerDisplayManager {
         /** Elementy noszonej zbroi (encje istnieja tylko dla zajetych slotow). */
         final List<ArmorState> armor = new ArrayList<>();
         final ArmorItems.Look[] looks = new ArmorItems.Look[4];
+        /**
+         * Niewidzialne encje, na ktorych "jada" czesci modelu: jedna dla innych graczy, druga dla wlasciciela.
+         * Przesuwa sie tylko je, wiec czesci nigdy nie rozjezdzaja sie wzgledem siebie; te wlasciciela klient gry
+         * dodatkowo wiezie na postaci gracza (pakiet z NmsSelfHider), wiec model nie zostaje za nim w tyle.
+         */
+        ItemDisplay root, ownRoot;
         ItemDisplay rightItem;
         ItemDisplay leftItem;
+        /** Dynia, glowa moba albo inny przedmiot noszony na glowie (tylko dla innych; wlascicielowi rysuje go gra). */
+        ItemDisplay hat;
+        ItemStack lastHat;
+        final Matrix4f lastHatMat = new Matrix4f().zero();
         TextDisplay nametag;
+        /** Ile jeszcze tickow ponawiac posadzenie kopii wlasciciela na jego postaci. */
+        int mountSoon;
+        int lastPassengers;
+        double lastHeight = -1;
+        final Sway.State loose;
+        float prevYaw = Float.NaN, prevBodyYaw = Float.NaN;
+        /** Predkosc chodu (bloki/s) wygladzona; ujemna = tylem. */
+        float gaitSpeed;
+        /** Wydluzenie kroku w animacjach chodu, biegu i skradania. */
+        float walkGain = 1f, runGain = 1f, sneakGain = 1f;
+        /** Ile tickow model ma byc jeszcze czerwony po zranieniu i czy teraz jest. */
+        int flash;
+        boolean flashed;
+        boolean glowing;
+        /** Na ile reka jest zajeta celowaniem, blokiem, jedzeniem itp. (0-1). */
+        float aimR, aimL;
+        /** Rozlozenie elytry (radiany, jak ElytraAnimationState w grze). */
+        float wingX = 15f * DEG, wingY, wingZ = -15f * DEG;
+        org.bukkit.Color glowColor;
+        /** Ticki od smierci. */
+        int deathTicks;
+        /** Tick, w ktorym gracz trafil w czyjs model (wtedy zamach jest ciosem, a nie kopaniem). */
+        long hitTick = -1;
+        /** Ostatnia poza: macierze czesci, polozenie stop i wielkosc piksela (do trafien). */
+        Matrix4f[] pose;
+        Location poseBase;
+        float posePx;
         ItemStack lastRight;
         ItemStack lastLeft;
         final Matrix4f lastRightMat = new Matrix4f().zero();
@@ -334,6 +586,8 @@ public final class PlayerDisplayManager {
         float sneak;
         float swim;
         float fly;
+        /** Poza w powietrzu i pochylenie w biegu dla modeli bez wlasnych animacji skoku i biegu (0..1). */
+        float air, lean;
         int glideTicks;
         int age;
         // zamach reki
@@ -348,7 +602,14 @@ public final class PlayerDisplayManager {
         boolean swingPolled;
         // animacje z Blockbench
         float walkAnimTime;
-        float attackAnimTime = -1f;
+        final Play attackPlay = new Play(), jumpPlay = new Play(), hurtPlay = new Play(), deathPlay = new Play(),
+                fidgetPlay = new Play(), emotePlay = new Play();
+        /** Kolejny wariant ataku (kilka animacji ataku gra na zmiane). */
+        int attackVariant;
+        /** Wiek, w ktorym zagra nastepny gest w spoczynku. */
+        int nextFidget = 200;
+        float run;
+        float moving;
         final Molang.Ctx ctx = new Molang.Ctx();
 
         /** Liczba widzow, ktorzy widza encje modelu (poza wlascicielem). */
@@ -360,11 +621,14 @@ public final class PlayerDisplayManager {
             this.owner = owner;
             this.model = model;
             this.rig = new Rig(model.spec);
+            this.loose = new Sway.State(rig.sway.bones.size());
             this.renderParts = ResourcePackBuilder.computeRenderParts(model.spec);
         }
 
         List<Entity> entities() {
-            List<Entity> out = new ArrayList<>(parts.size() * 2 + 3);
+            List<Entity> out = new ArrayList<>(parts.size() * 2 + 5);
+            if (root != null) out.add(root);
+            if (ownRoot != null) out.add(ownRoot);
             for (PartState ps : parts) {
                 out.add(ps.display);
                 out.add(ps.own);
@@ -375,6 +639,7 @@ public final class PlayerDisplayManager {
             }
             if (rightItem != null) out.add(rightItem);
             if (leftItem != null) out.add(leftItem);
+            if (hat != null) out.add(hat);
             if (nametag != null) out.add(nametag);
             return out;
         }
@@ -408,20 +673,45 @@ public final class PlayerDisplayManager {
     /** Element zbroi na modelu; kopie jak w {@link PartState}. */
     private static final class ArmorState {
         final ArmorFit.Fitted fit;
+        /** Druga warstwa z sama ozdoba (armor trim). */
+        final boolean trim;
         final ItemDisplay display, own;
         final Vector3f center;
         /** Rozmiar elementu wzgledem szescianu 16 px z paczki. */
         final Vector3f size;
+        /** Zawias skrzydla elytry i srodek skrzydla bez obrotu; null = zwykla zbroja. */
+        final Vector3f hinge, rest;
+        /** Obrot elementu wzgledem czesci. */
+        final Quaternionf tilt = new Quaternionf();
         final Matrix4f lastMat = new Matrix4f().zero();
         final Matrix4f lastOwnMat = new Matrix4f().zero();
 
-        ArmorState(ArmorFit.Fitted fit, ItemDisplay display, ItemDisplay own) {
+        ArmorState(ArmorFit.Fitted fit, boolean trim, ItemDisplay display, ItemDisplay own) {
             this.fit = fit;
+            this.trim = trim;
             this.display = display;
             this.own = own;
             float[] a = fit.from(), b = fit.to();
             center = new Vector3f((a[0] + b[0]) / 2f, (a[1] + b[1]) / 2f, (a[2] + b[2]) / 2f);
             size = new Vector3f(b[0] - a[0], b[1] - a[1], b[2] - a[2]).div(16f);
+            float[] r = fit.rotation();
+            if (r != null) tilt.rotationZYX(r[2] * DEG, r[1] * DEG, r[0] * DEG);
+            if (fit.piece().wing()) {
+                boolean left = fit.piece() == ModelSpec.ArmorPiece.WING_LEFT;
+                hinge = new Vector3f(left ? a[0] + (b[0] - a[0]) / 12f : b[0] - (b[0] - a[0]) / 12f, b[1] - (b[1] - a[1]) / 22f, a[2] + (b[2] - a[2]) / 4f);
+                rest = new Vector3f(center);
+            } else {
+                hinge = rest = null;
+            }
+        }
+
+        /** Obraca skrzydlo elytry wokol zawiasu przy barku (katy gry dla lewego skrzydla, w radianach). */
+        void spread(float x, float y, float z) {
+            if (hinge == null) return;
+            float side = fit.piece() == ModelSpec.ArmorPiece.WING_LEFT ? 1f : -1f;
+            // gra liczy os Y w dol, a model w gore: znaki obrotow X i Y sa odwrotne
+            tilt.rotationZYX(side * z, -side * y, -x);
+            tilt.transform(center.set(rest).sub(hinge)).add(hinge);
         }
     }
 
@@ -439,10 +729,22 @@ public final class PlayerDisplayManager {
     /** Ukrywa/pokazuje oryginalna postac gracza (encje widoczne domyslnie). */
     private void setHidden(Player viewer, Entity entity, boolean hide) {
         if (viewer == null || !viewer.isOnline() || entity == null) return;
+        if (entity instanceof Player target && mask.works(viewer)) {
+            // widzowi w trybie obserwatora gra rysuje niewidzialnych jako duchy, wiec on nie dostaje tej postaci wcale
+            boolean ghosts = viewer.getGameMode() == GameMode.SPECTATOR;
+            if (!ghosts) mask.hide(viewer, target, hide);
+            setRemoved(viewer, target, hide && ghosts);
+            if (ghosts) mask.hide(viewer, target, false);
+            return;
+        }
+        setRemoved(viewer, entity, hide);
+    }
+
+    private void setRemoved(Player viewer, Entity entity, boolean hide) {
         Map<Integer, Entity> map = hiddenByViewer.computeIfAbsent(viewer.getUniqueId(), k -> new HashMap<>());
         int id = entity.getEntityId();
         if (hide) {
-            if (!map.containsKey(id)) {
+            if (!map.containsKey(id) || viewer.canSee(entity)) {
                 map.put(id, entity);
                 viewer.hideEntity(plugin, entity);
             }
@@ -460,7 +762,8 @@ public final class PlayerDisplayManager {
         Map<Integer, Entity> map = shownByViewer.computeIfAbsent(viewer.getUniqueId(), k -> new HashMap<>());
         int id = entity.getEntityId();
         if (show) {
-            if (!map.containsKey(id)) {
+            // serwer zapomina o pokazaniu encji, ktora trafila do niewczytanego chunka (teleport) - wtedy pokazujemy ja znowu
+            if (!map.containsKey(id) || !viewer.canSee(entity)) {
                 map.put(id, entity);
                 viewer.showEntity(plugin, entity);
             }
@@ -478,6 +781,10 @@ public final class PlayerDisplayManager {
 
     private void setSelfHidden(Player viewer, boolean hide) {
         UUID uuid = viewer.getUniqueId();
+        if (mask.works(viewer)) {
+            mask.hide(viewer, viewer, hide);
+            hide = false;
+        }
         if (hide) {
             if (selfHidden.add(uuid)) {
                 NmsSelfHider.setInvisible(viewer, true);
@@ -522,6 +829,12 @@ public final class PlayerDisplayManager {
         return now;
     }
 
+    /** Cien modelu; niewidzialny gracz go nie rzuca, bo zdradzalby jego miejsce. */
+    private float shadow(Player player, ActiveModel am) {
+        if (isInvisible(player)) return 0f;
+        return clamp(am.rig.reach * HEIGHT_FACTOR * am.rig.spec.scale / 16f * 0.55f, 0.5f, 1f) * (float) settings.modelScale;
+    }
+
     private static boolean isInvisible(Player p) {
         return p.isInvisible() || p.hasPotionEffect(PotionEffectType.INVISIBILITY);
     }
@@ -550,20 +863,20 @@ public final class PlayerDisplayManager {
     /** Przelicza, kto ma widziec jakie encje (graczy i ich modele). */
     public void refreshVisibility() {
         List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
-        for (ActiveModel am : active.values()) {
-            am.viewers = 0;
-            am.ownerSees = false;
-        }
+        for (ActiveModel am : active.values()) am.viewers = 0;
         for (Player viewer : online) {
             if (!viewer.isOnline()) continue;
             boolean ready = isPackReady(viewer);
             UUID viewerId = viewer.getUniqueId();
             ActiveModel ownAm = active.get(viewerId);
             // wlasne cialo ukrywamy tylko wtedy, gdy widzimy swoj model 3D (pakiet tylko do klienta gracza)
-            setSelfHidden(viewer, ownAm != null && ready);
+            setSelfHidden(viewer, ownAm != null && ready && viewer.getGameMode() != GameMode.SPECTATOR);
             if (ownAm != null) {
-                boolean ownVisible = ready && viewer.getGameMode() != GameMode.SPECTATOR && !viewer.isDead();
+                boolean ownVisible = ready && viewer.getGameMode() != GameMode.SPECTATOR && showsBody(viewer, ownAm);
+                if (ownVisible && !ownAm.ownerSees) ownAm.mountSoon = 5;
                 ownAm.ownerSees = ownVisible;
+                setShown(viewer, ownAm.root, false);
+                setShown(viewer, ownAm.ownRoot, ownVisible);
                 for (PartState ps : ownAm.parts) {
                     setShown(viewer, ps.display, false);
                     setShown(viewer, ps.own, ownVisible);
@@ -575,6 +888,7 @@ public final class PlayerDisplayManager {
                 // wlasny przedmiot w dloni i nick rysuje dla wlasciciela klient Minecrafta
                 setShown(viewer, ownAm.rightItem, false);
                 setShown(viewer, ownAm.leftItem, false);
+                if (ownAm.hat != null) setShown(viewer, ownAm.hat, false);
                 setShown(viewer, ownAm.nametag, false);
             }
             for (Player target : online) {
@@ -587,7 +901,7 @@ public final class PlayerDisplayManager {
                 boolean near = ready && withinRange(viewer, target);
                 // poza zasiegiem aktualizacji model jest ukryty - widz dostaje zwykla postac gracza
                 setHidden(viewer, target, near);
-                boolean alive = !target.isDead() && target.getGameMode() != GameMode.SPECTATOR;
+                boolean alive = showsBody(target, am) && target.getGameMode() != GameMode.SPECTATOR;
                 // jak isInvisibleTo w grze: niewidzialnego widzi tylko druzyna z seeFriendlyInvisibles
                 boolean hiddenFromViewer = isInvisible(target) && !friendlyCanSee(viewer, target);
                 boolean modelVisible = near && alive && !hiddenFromViewer;
@@ -596,6 +910,9 @@ public final class PlayerDisplayManager {
                 boolean armorVisible = near && alive;
                 boolean nameVisible = near && alive && settings.nametags && !hiddenFromViewer
                         && target.getPassengers().isEmpty() && teamAllowsName(viewer, target);
+                boolean any = modelVisible || itemsVisible || (armorVisible && !am.armor.isEmpty());
+                setShown(viewer, am.root, any);
+                setShown(viewer, am.ownRoot, false);
                 for (PartState ps : am.parts) {
                     setShown(viewer, ps.display, modelVisible);
                     setShown(viewer, ps.own, false);
@@ -606,8 +923,9 @@ public final class PlayerDisplayManager {
                 }
                 setShown(viewer, am.rightItem, itemsVisible);
                 setShown(viewer, am.leftItem, itemsVisible);
+                if (am.hat != null) setShown(viewer, am.hat, armorVisible);
                 setShown(viewer, am.nametag, nameVisible);
-                if (modelVisible || itemsVisible || nameVisible || (armorVisible && !am.armor.isEmpty())) am.viewers++;
+                if (any || nameVisible) am.viewers++;
             }
         }
     }
@@ -657,6 +975,11 @@ public final class PlayerDisplayManager {
         World world = loc.getWorld();
         if (world == null) return;
         try {
+            am.root = spawnRoot(world, loc);
+            am.ownRoot = spawnRoot(world, loc);
+            // cien pod stopami, jak u zwyklych postaci
+            am.root.setShadowRadius(shadow(player, am));
+            am.root.setShadowStrength(1f);
             for (int ri = 0; ri < am.renderParts.size(); ri++) {
                 ResourcePackBuilder.RenderPart rp = am.renderParts.get(ri);
                 ItemDisplay shared = spawnDisplay(world, loc, createPartItem(model.id, ri, false));
@@ -673,11 +996,15 @@ public final class PlayerDisplayManager {
                     own.setBrightness(FULL_BRIGHT);
                 }
                 am.parts.add(new PartState(rp.partIndex(), shared, own, ri, rp.shift(), glow));
+                am.root.addPassenger(shared);
+                am.ownRoot.addPassenger(own);
             }
             am.rightItem = spawnDisplay(world, loc, null);
             am.leftItem = spawnDisplay(world, loc, null);
             am.rightItem.setItemDisplayTransform(ItemDisplayTransform.THIRDPERSON_RIGHTHAND);
             am.leftItem.setItemDisplayTransform(ItemDisplayTransform.THIRDPERSON_LEFTHAND);
+            am.root.addPassenger(am.rightItem);
+            am.root.addPassenger(am.leftItem);
             am.nametag = world.spawn(loc, TextDisplay.class, ent -> {
                 ent.setVisibleByDefault(false);
                 ent.setPersistent(false);
@@ -691,8 +1018,7 @@ public final class PlayerDisplayManager {
                 ent.setDefaultBackground(false);
                 ent.setBrightness(new Display.Brightness(15, 15));
                 ent.setViewRange(1.0f);
-                ent.setTeleportDuration(1);
-                ent.setInterpolationDuration(1);
+                ent.setTeleportDuration(GLIDE_TICKS);
                 ent.text(Component.text(player.getName()));
             });
         } catch (Exception e) {
@@ -708,8 +1034,20 @@ public final class PlayerDisplayManager {
         active.put(player.getUniqueId(), am);
     }
 
+    /** Pusta encja, ktora wozi czesci modelu; klient przesuwa ja plynnie jak innych graczy. */
+    private ItemDisplay spawnRoot(World world, Location loc) {
+        ItemDisplay e = spawnDisplay(world, flat(loc, 0), null);
+        e.setTeleportDuration(GLIDE_TICKS);
+        return e;
+    }
+
+    private static Location flat(Location l, double up) {
+        return new Location(l.getWorld(), l.getX(), l.getY() + up, l.getZ());
+    }
+
     private ItemDisplay spawnDisplay(World world, Location loc, ItemStack item) {
-        return world.spawn(loc, ItemDisplay.class, ent -> {
+        // bez obrotu gracza: encja obracalaby razem z soba cala poze
+        return world.spawn(flat(loc, 0), ItemDisplay.class, ent -> {
             // encje modelu sa niewidoczne, dopoki refreshVisibility nie pokaze ich wybranym graczom
             ent.setVisibleByDefault(false);
             ent.setPersistent(false);
@@ -721,7 +1059,7 @@ public final class PlayerDisplayManager {
             ent.setViewRange((float) settings.viewRange);
             ent.setShadowRadius(0f);
             ent.setShadowStrength(0f);
-            ent.setInterpolationDuration(1);
+            ent.setInterpolationDuration(POSE_TICKS);
             ent.setTeleportDuration(1);
             if (item != null) ent.setItemStack(item);
             ent.setTransformation(new org.bukkit.util.Transformation(new Vector3f(), new Quaternionf(), new Vector3f(1f, 1f, 1f), new Quaternionf()));
@@ -729,7 +1067,16 @@ public final class PlayerDisplayManager {
     }
 
     public ItemStack createPartItem(String modelId, int renderIndex, boolean ownCopy) {
+        return createPartItem(modelId, renderIndex, ownCopy, false);
+    }
+
+    @SuppressWarnings("UnstableApiUsage")
+    private ItemStack createPartItem(String modelId, int renderIndex, boolean ownCopy, boolean hurt) {
         ItemStack stack = new ItemStack(Material.PAPER);
+        if (hurt) {
+            stack.setData(io.papermc.paper.datacomponent.DataComponentTypes.DYED_COLOR, io.papermc.paper.datacomponent.item.DyedItemColor
+                    .dyedItemColor(org.bukkit.Color.fromRGB(ownCopy ? pl.mcmodels.pack.ArmorPack.ownLeatherColor(HURT_COLOR) : HURT_COLOR)));
+        }
         stack.editMeta(meta -> {
             meta.setItemModel(new NamespacedKey(plugin, (ownCopy ? "mmt_" : "mm_") + modelId + "_r" + renderIndex));
             meta.setHideTooltip(true);
@@ -762,7 +1109,10 @@ public final class PlayerDisplayManager {
         if (am == null) return;
         for (Entity e : am.entities()) dropDisplay(e);
         Player owner = Bukkit.getPlayer(uuid);
-        if (owner != null && owner.isOnline()) syncOwnArmor(owner, false);
+        if (owner != null && owner.isOnline()) {
+            syncOwnArmor(owner, false);
+            syncCamera(owner, null);
+        }
         for (Set<UUID> set : inRange.values()) set.remove(uuid);
     }
 
@@ -777,6 +1127,8 @@ public final class PlayerDisplayManager {
         selfResend.remove(uuid);
         armorHidden.remove(uuid);
         lastRespawn.remove(uuid);
+        vanillaHits.remove(uuid);
+        mask.forget(player);
         int playerEntityId = player.getEntityId();
         for (Map<Integer, Entity> map : hiddenByViewer.values()) map.remove(playerEntityId);
         refreshVisibility();
@@ -785,6 +1137,7 @@ public final class PlayerDisplayManager {
     public void removeAll() {
         for (UUID uuid : new ArrayList<>(active.keySet())) removeActive(uuid);
         showAllHidden();
+        mask.close();
     }
 
     /** Pokazuje wszystkim widzom wszystko, co plugin wczesniej ukryl. */
@@ -792,6 +1145,9 @@ public final class PlayerDisplayManager {
         for (UUID uuid : new ArrayList<>(selfHidden)) {
             Player p = Bukkit.getPlayer(uuid);
             if (p != null && p.isOnline()) NmsSelfHider.setInvisible(p, false);
+        }
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            for (Player target : Bukkit.getOnlinePlayers()) mask.hide(viewer, target, false);
         }
         selfHidden.clear();
         selfFlags.clear();
@@ -825,17 +1181,34 @@ public final class PlayerDisplayManager {
     public void onSwing(Player player, boolean offhand) {
         ActiveModel am = active.get(player.getUniqueId());
         if (am == null) return;
-        startSwing(am, offhand, swingDuration(player));
+        startSwing(am, offhand, swingDuration(player), am.hitTick != ticks && works(player));
     }
 
-    private static void startSwing(ActiveModel am, boolean offhand, int duration) {
+    /** Kopanie zamiast walki: gracz celuje w blok w zasiegu reki, a nie w istote. */
+    private static boolean works(Player player) {
+        return player.getTargetBlockExact(5) != null && player.getTargetEntity(4) == null;
+    }
+
+    /** work = kopanie, stawianie bloku lub uzycie przedmiotu: zwykly zamach zamiast bojowej animacji calego ciala. */
+    private static void startSwing(ActiveModel am, boolean offhand, int duration, boolean work) {
         // jak w grze: zamach zaczyna sie od nowa dopiero po polowie poprzedniego
         if (!am.swinging || am.swingTick >= duration / 2 || am.swingTick < 0) {
             am.swingTick = 0;
             am.swinging = true;
             am.swingDuration = duration;
             am.swingOffhand = offhand;
-            am.attackAnimTime = 0f;
+            List<AnimEntry> attacks = am.rig.of(ModelAnimation.Kind.ATTACK);
+            if (attacks.isEmpty()) return;
+            Play p = am.attackPlay;
+            if (work && attacks.getFirst().anim().override) {
+                if (p.active()) p.stopping = true;
+                am.emotePlay.stopping = true;
+                return;
+            }
+            // dlugi atak (np. uderzenie o ziemie) nie zaczyna sie od nowa przy kazdym kliknieciu
+            if (p.active() && p.entry.anim().override && p.time < p.entry.anim().effectiveLength() * 0.7f) return;
+            p.start(attacks.get(am.attackVariant++ % attacks.size()));
+            am.emotePlay.stopping = true;
         }
     }
 
@@ -870,11 +1243,70 @@ public final class PlayerDisplayManager {
             }
             boolean offhand = "OFF_HAND".equals(String.valueOf(swingHandMethod.invoke(swing)));
             int duration = ((Number) swingDurationMethod.invoke(swing)).intValue();
-            startSwing(am, offhand, Math.max(1, duration));
+            startSwing(am, offhand, Math.max(1, duration), true);
         } catch (Throwable t) {
             swingPollBroken = true;
             plugin.getLogger().warning("Nie mozna odczytac zamachow z serwera (" + t + ") - zamach tylko przy PlayerArmSwingEvent.");
         }
+    }
+
+    /** Animacja smierci modelu trwa dluzej niz postac gracza, wiec model zostaje widoczny do jej konca. */
+    private static boolean showsBody(Player p, ActiveModel am) {
+        return !p.isDead() || am.deathPlay.active() || am.deathTicks < FALL_TICKS && am.rig.of(ModelAnimation.Kind.DEATH).isEmpty();
+    }
+
+    public void onHurt(Player player) {
+        ActiveModel am = active.get(player.getUniqueId());
+        if (am == null) return;
+        am.flash = HURT_TICKS;
+        List<AnimEntry> hurt = am.rig.of(ModelAnimation.Kind.HURT);
+        // jak w grze: zraniona postac na chwile przebiera nogami
+        if (hurt.isEmpty()) am.walkSpeed = 1.5f;
+        else if (!am.attackPlay.active()) playFirst(am.hurtPlay, hurt);
+    }
+
+    public void onDeath(Player player) {
+        ActiveModel am = active.get(player.getUniqueId());
+        if (am == null) return;
+        am.deathTicks = 0;
+        am.attackPlay.entry = am.hurtPlay.entry = am.emotePlay.entry = am.jumpPlay.entry = null;
+        playFirst(am.deathPlay, am.rig.of(ModelAnimation.Kind.DEATH));
+    }
+
+    public void onJump(Player player) {
+        ActiveModel am = active.get(player.getUniqueId());
+        if (am != null) playFirst(am.jumpPlay, am.rig.of(ModelAnimation.Kind.JUMP));
+    }
+
+    private static void playFirst(Play play, List<AnimEntry> list) {
+        if (!list.isEmpty()) play.start(list.get(0));
+    }
+
+    /** Nazwy emotek aktualnego modelu gracza. */
+    public List<String> emotes(Player player) {
+        ActiveModel am = active.get(player.getUniqueId());
+        List<String> out = new ArrayList<>();
+        if (am != null) for (AnimEntry e : am.rig.of(ModelAnimation.Kind.EMOTE)) out.add(e.anim().emoteName());
+        return out;
+    }
+
+    /** Uruchamia emotke; konczy ja ruch, atak albo ponowne uzycie komendy. */
+    public boolean playEmote(Player player, String name) {
+        ActiveModel am = active.get(player.getUniqueId());
+        if (am == null) return false;
+        for (AnimEntry e : am.rig.of(ModelAnimation.Kind.EMOTE)) {
+            if (!e.anim().emoteName().equalsIgnoreCase(name)) continue;
+            am.emotePlay.start(e);
+            return true;
+        }
+        return false;
+    }
+
+    public boolean stopEmote(Player player) {
+        ActiveModel am = active.get(player.getUniqueId());
+        if (am == null || !am.emotePlay.active()) return false;
+        am.emotePlay.stopping = true;
+        return true;
     }
 
     private static int swingDuration(Player p) {
@@ -888,6 +1320,23 @@ public final class PlayerDisplayManager {
     // ------------------------------------------------------------ petla animacji
 
     public void tick() {
+        long start = System.nanoTime();
+        try {
+            tickModels();
+        } finally {
+            tickNanos += (System.nanoTime() - start - tickNanos) / 100.0;
+        }
+    }
+
+    /** Srednia praca pluginu w jednym ticku (ns). */
+    private double tickNanos;
+
+    /** Ile milisekund ticku serwera zajmuja modele (srednia z ostatnich sekund, /models info). */
+    public double tickMillis() {
+        return tickNanos / 1e6;
+    }
+
+    private void tickModels() {
         ticks++;
         if (ticks % 20 == 0) {
             lastUpdateRate = updateCounter;
@@ -906,7 +1355,17 @@ public final class PlayerDisplayManager {
                 }
             }
             refreshVisibility();
+            for (ActiveModel am : active.values()) {
+                remount(am);
+                if (ticks % 20 == 0) checkTracked(am);
+                Player p = Bukkit.getPlayer(am.owner);
+                if (p != null) {
+                    syncCamera(p, am);
+                    syncGlow(p, am);
+                }
+            }
         }
+        flyProjectiles();
         for (ActiveModel am : new ArrayList<>(active.values())) {
             Player p = Bukkit.getPlayer(am.owner);
             if (p == null || !p.isOnline()) {
@@ -922,6 +1381,12 @@ public final class PlayerDisplayManager {
                     removeActive(am.owner);
                     applyPlayer(p);
                 }
+                continue;
+            }
+            // po dalekiej teleportacji encje trafiaja do niewczytanych chunkow i serwer gubi ich widzow - tworzymy je od nowa
+            if (am.lastPos != null && am.lastPos.getWorld() == p.getWorld() && am.lastPos.distanceSquared(p.getLocation()) > FAR_JUMP * FAR_JUMP) {
+                removeActive(am.owner);
+                applyPlayer(p);
                 continue;
             }
             pollServerSwing(p, am);
@@ -966,7 +1431,7 @@ public final class PlayerDisplayManager {
         Location base = player.getLocation();
         World world = base.getWorld();
         if (world == null) return;
-        float scalePx = HEIGHT_FACTOR * rig.spec.scale * (float) settings.modelScale;
+        float scalePx = HEIGHT_FACTOR * rig.spec.scale * (float) settings.modelScale * playerScale(player);
         float k = scalePx / 16f;
         float h = rig.h;
         am.age++;
@@ -979,14 +1444,16 @@ public final class PlayerDisplayManager {
         boolean riptide = player.isRiptiding() || pose == Pose.SPIN_ATTACK;
         boolean visSwim = pose == Pose.SWIMMING;
         boolean crouch = pose == Pose.SNEAKING;
-        double dx = 0, dz = 0;
+        double dx = 0, dy = 0, dz = 0;
         if (am.lastPos != null && am.lastPos.getWorld() == world) {
             dx = base.getX() - am.lastPos.getX();
+            dy = base.getY() - am.lastPos.getY();
             dz = base.getZ() - am.lastPos.getZ();
         }
         am.lastPos = base;
         double dist = Math.sqrt(dx * dx + dz * dz);
         boolean teleported = dist > 4.0;
+        updateElytra(am, gliding, crouch, dx, dy, dz);
         if (teleported) {
             am.walkPos = 0;
             am.walkSpeed = 0;
@@ -999,12 +1466,19 @@ public final class PlayerDisplayManager {
             if (am.walkPos > 100000f) am.walkPos -= 100000f;
         }
         am.groundSpeed = (float) dist * 20f;
+        am.deathTicks = player.isDead() ? am.deathTicks + 1 : 0;
         am.sneak += ((crouch ? 1f : 0f) - am.sneak) * 0.5f;
         if (Math.abs(am.sneak) < 0.001f) am.sneak = 0f;
         am.swim = approach(am.swim, visSwim ? 1f : 0f, 0.09f);
         am.glideTicks = gliding ? am.glideTicks + 1 : 0;
         float flyScale = Math.min(1f, am.glideTicks * am.glideTicks / 100f);
         am.fly = approach(am.fly, gliding || player.isFlying() ? 1f : 0f, 0.1f);
+        // na elytrze rece i nogi machaja tym slabiej, im szybszy lot (HumanoidModel.setupAnim, speedValue)
+        float limbs = 1f;
+        if (am.glideTicks > 4) {
+            float v = (float) ((dx * dx + dy * dy + dz * dz) / 0.2);
+            limbs = 1f / Math.max(1f, v * v * v);
+        }
         float sit = riding ? 1f : 0f;
         if (am.swinging && ++am.swingTick >= am.swingDuration) {
             am.swinging = false;
@@ -1028,16 +1502,20 @@ public final class PlayerDisplayManager {
         // --- animacje z Blockbench (wartosci dodawane do pozycji spoczynkowej czesci)
         int n = rig.n;
         float[][] bbRot = new float[n][3], bbPos = new float[n][3], bbScale = new float[n][];
-        boolean[] activeKinds = new boolean[ModelAnimation.Kind.values().length];
+        List<AnimEntry> playing = new ArrayList<>();
+        boolean fullSneak = false;
         if (!rig.anims.isEmpty()) {
             float dt = 0.05f;
             float life = am.age * dt;
-            float moveFactor = Math.max(0.5f, Math.min(1.8f, am.walkSpeed / 0.86f));
-            if (am.walkSpeed > 0.01f) am.walkAnimTime += dt * moveFactor;
-            if (am.attackAnimTime >= 0f) am.attackAnimTime += dt;
             float other = Math.max(am.swim, Math.max(am.fly, sit));
-            float wIdle = (1f - Math.min(1f, am.walkSpeed * 1.5f)) * (1f - other);
-            float wWalk = Math.min(1f, am.walkSpeed * 1.5f) * (1f - other);
+            float move = Math.min(1f, am.walkSpeed * 1.5f);
+            am.moving = move;
+            float wIdle = (1f - move) * (1f - other);
+            float wWalk = move * (1f - other);
+            boolean hasWalk = !rig.of(ModelAnimation.Kind.WALK).isEmpty(), hasRun = !rig.of(ModelAnimation.Kind.RUN).isEmpty();
+            am.run = approach(am.run, hasRun && (player.isSprinting() || !hasWalk) ? 1f : 0f, 0.2f);
+            float creep = rig.of(ModelAnimation.Kind.SNEAK_WALK).isEmpty() ? 0f : move;
+            advanceGait(am, dx, dz, teleported, k, creep * am.sneak);
             Molang.Ctx ctx = am.ctx;
             ctx.lifeTime = life;
             ctx.groundSpeed = am.groundSpeed;
@@ -1046,60 +1524,46 @@ public final class PlayerDisplayManager {
             ctx.sneaking = crouch ? 1f : 0f;
             ctx.headPitch = pitch;
             ctx.headYaw = netHeadYaw;
-            boolean attackPlaying = false;
-            float[] tmp = new float[3];
-            for (AnimEntry e : rig.anims) {
-                float w, t;
-                switch (e.kind()) {
-                    case IDLE -> { w = wIdle; t = life; }
-                    case WALK -> { w = wWalk; t = am.walkAnimTime; }
-                    case SNEAK -> { w = am.sneak; t = life; }
-                    case SWIM -> { w = am.swim; t = life; }
-                    case FLY -> { w = am.fly; t = life; }
-                    case SIT -> { w = sit; t = life; }
-                    case ATTACK -> { w = am.attackAnimTime >= 0f ? 1f : 0f; t = Math.max(0f, am.attackAnimTime); }
-                    default -> { w = 1f; t = life; }
-                }
-                if (w <= 0.001f) continue;
-                float at = e.anim().wrapTime(t);
-                if (at < 0f) continue; // jednorazowa animacja zakonczona
-                if (e.kind() == ModelAnimation.Kind.ATTACK) attackPlaying = true;
-                activeKinds[e.kind().ordinal()] = true;
-                ctx.animTime = at;
-                for (int b = 0; b < e.partIdx().length; b++) {
-                    int pi = e.partIdx()[b];
-                    if (pi < 0) continue;
-                    ModelAnimation.BoneTrack tr = e.anim().bones.get(b);
-                    if (ModelAnimation.sample(tr.rotation, at, ctx, tmp)) {
-                        // konwencja Blockbench: obrot X i Y odwrocony
-                        float hold = 1f;
-                        // rece stale uniesione przez animacje (zombie) z przedmiotem opuszczaja sie, by nie zaslanial twarzy
-                        if (e.kind() == ModelAnimation.Kind.LOOP || e.kind() == ModelAnimation.Kind.IDLE) {
-                            if (rig.role[pi] == ARM_R && holdsRight || rig.role[pi] == ARM_L && holdsLeft) hold = HOLD_LOOP;
-                        }
-                        bbRot[pi][0] -= tmp[0] * w * hold;
-                        bbRot[pi][1] -= tmp[1] * w;
-                        bbRot[pi][2] += tmp[2] * w;
-                    }
-                    if (ModelAnimation.sample(tr.position, at, ctx, tmp)) {
-                        bbPos[pi][0] -= tmp[0] * w;
-                        bbPos[pi][1] += tmp[1] * w;
-                        bbPos[pi][2] += tmp[2] * w;
-                    }
-                    if (ModelAnimation.sample(tr.scale, at, ctx, tmp)) {
-                        if (bbScale[pi] == null) bbScale[pi] = new float[]{1f, 1f, 1f};
-                        for (int c = 0; c < 3; c++) bbScale[pi][c] *= 1f + (tmp[c] - 1f) * w;
-                    }
-                }
+            float[] hold = new float[n];
+            for (int i = 0; i < n; i++) {
+                // rece stale uniesione przez animacje (zombie) z przedmiotem opuszczaja sie, by nie zaslanial twarzy
+                hold[i] = rig.role[i] == ARM_R && holdsRight || rig.role[i] == ARM_L && holdsLeft ? HOLD_LOOP : 1f;
             }
-            if (!attackPlaying) am.attackAnimTime = -1f;
+            Layers layers = new Layers(ctx, bbRot, bbPos, bbScale, playing);
+            // kolejnosc warstw: ruch, pozy, a na wierzchu animacje jednorazowe
+            for (AnimEntry e : rig.of(ModelAnimation.Kind.LOOP)) layers.add(e, life, 1f, hold);
+            for (AnimEntry e : rig.of(ModelAnimation.Kind.IDLE)) layers.add(e, life, wIdle, hold);
+            for (AnimEntry e : rig.of(ModelAnimation.Kind.WALK)) layers.add(e, am.walkAnimTime * e.anim().effectiveLength(), wWalk * (1f - am.run), null, rig.leg, am.walkGain);
+            for (AnimEntry e : rig.of(ModelAnimation.Kind.RUN)) layers.add(e, am.walkAnimTime * e.anim().effectiveLength(), wWalk * am.run, null, rig.leg, am.runGain);
+            updateFidget(am, wIdle);
+            if (am.fidgetPlay.active()) layers.add(am.fidgetPlay.entry, am.fidgetPlay.time, am.fidgetPlay.weight() * wIdle, null);
+            for (AnimEntry e : rig.of(ModelAnimation.Kind.SNEAK)) {
+                fullSneak |= e.anim().override;
+                layers.add(e, life, am.sneak * (1f - creep), null);
+            }
+            for (AnimEntry e : rig.of(ModelAnimation.Kind.SNEAK_WALK)) layers.add(e, am.walkAnimTime * e.anim().effectiveLength(), am.sneak * creep, null, rig.leg, am.sneakGain);
+            for (AnimEntry e : rig.of(ModelAnimation.Kind.SWIM)) layers.add(e, life, am.swim, null);
+            for (AnimEntry e : rig.of(ModelAnimation.Kind.FLY)) layers.add(e, life, am.fly, null);
+            for (AnimEntry e : rig.of(ModelAnimation.Kind.SIT)) layers.add(e, life, sit, null);
+            // emotke przerywa ruch, kucanie, wejscie do pojazdu
+            if (move > 0.15f || crouch || other > 0.1f) am.emotePlay.stopping = true;
+            float[] still = new float[n];
+            for (int i = 0; i < n; i++) still[i] = rig.lower[i] ? 1f - Math.max(move, sit) : 1f;
+            for (Play p : new Play[]{am.jumpPlay, am.emotePlay, am.hurtPlay, am.attackPlay, am.deathPlay}) {
+                if (!p.active()) continue;
+                boolean fullBody = p == am.deathPlay || p == am.emotePlay || !p.entry.anim().override;
+                layers.add(p.entry, p.time, p.weight(), fullBody ? null : still);
+                p.advance(dt);
+            }
+            if (!player.isDead()) am.deathPlay.entry = null;
         }
-        boolean[] noWalk = suppressed(rig, ModelAnimation.Kind.WALK, activeKinds);
-        boolean[] noAttack = suppressed(rig, ModelAnimation.Kind.ATTACK, activeKinds);
-        boolean[] noSneak = suppressed(rig, ModelAnimation.Kind.SNEAK, activeKinds);
-        boolean[] noSit = suppressed(rig, ModelAnimation.Kind.SIT, activeKinds);
-        boolean[] noSwim = suppressed(rig, ModelAnimation.Kind.SWIM, activeKinds);
-        boolean[] noFly = suppressed(rig, ModelAnimation.Kind.FLY, activeKinds);
+        boolean[] noWalk = suppressed(playing, ModelAnimation.Kind.WALK, ModelAnimation.Kind.RUN, ModelAnimation.Kind.SNEAK_WALK);
+        boolean[] noAttack = suppressed(playing, ModelAnimation.Kind.ATTACK);
+        boolean[] noSneak = suppressed(playing, ModelAnimation.Kind.SNEAK);
+        if (fullSneak) java.util.Arrays.fill(noSneak, true);
+        boolean[] noSit = suppressed(playing, ModelAnimation.Kind.SIT);
+        boolean[] noSwim = suppressed(playing, ModelAnimation.Kind.SWIM);
+        boolean[] noFly = suppressed(playing, ModelAnimation.Kind.FLY);
 
         // --- katy jak w HumanoidModel (konwencja gry: X w dol, os Y modelu w dol)
         float[][] vr = new float[6][3];
@@ -1109,16 +1573,32 @@ public final class PlayerDisplayManager {
         else if (am.swim > 0f && !noSwim[HEAD]) headX = rotLerp(am.swim, hx, visSwim ? -PI / 4f : hx);
         vr[HEAD][0] = headX;
         vr[HEAD][1] = hy;
-        float wp = am.walkPos * 0.6662f, ws = am.walkSpeed;
-        vr[ARM_R][0] = noWalk[ARM_R] ? 0f : (float) Math.cos(wp + PI) * ws;
-        vr[ARM_L][0] = noWalk[ARM_L] ? 0f : (float) Math.cos(wp) * ws;
-        vr[LEG_R][0] = noWalk[LEG_R] ? 0f : (float) Math.cos(wp) * 1.4f * ws;
-        vr[LEG_L][0] = noWalk[LEG_L] ? 0f : (float) Math.cos(wp + PI) * 1.4f * ws;
+        float wp = am.walkPos * 0.6662f, ws = am.walkSpeed * limbs;
+        for (int r : new int[]{ARM_R, ARM_L, LEG_R, LEG_L}) {
+            if (noWalk[r]) continue;
+            // czesci z wlasna animacja lotu przestaja w locie maszerowac
+            float amp = ws * (r == LEG_R || r == LEG_L ? 1.4f : 1f) * (noFly[r] ? 1f - am.fly : 1f);
+            vr[r][0] = (float) Math.cos(r == ARM_R || r == LEG_L ? wp + PI : wp) * amp;
+        }
         if (riding) {
             if (!noSit[ARM_R]) vr[ARM_R][0] += -PI / 5f;
             if (!noSit[ARM_L]) vr[ARM_L][0] += -PI / 5f;
             if (!noSit[LEG_R]) vr[LEG_R] = new float[]{-1.4137167f, PI / 10f, 0.07853982f};
             if (!noSit[LEG_L]) vr[LEG_L] = new float[]{-1.4137167f, -PI / 10f, -0.07853982f};
+        }
+
+        // modele bez wlasnych animacji: w skoku podkurczaja nogi i rozkladaja rece, w sprincie pochylaja sie do przodu
+        boolean calm = riding || sleeping || gliding || riptide || player.isDead() || player.isFlying() || player.isClimbing() || am.swim > 0f || player.isInWater();
+        boolean jumps = rig.of(ModelAnimation.Kind.JUMP).isEmpty();
+        am.air = approach(am.air, jumps && !calm && !player.isOnGround() ? 1f : 0f, player.isOnGround() ? 0.34f : 0.2f);
+        am.lean = approach(am.lean, rig.of(ModelAnimation.Kind.RUN).isEmpty() && !calm && player.isSprinting() && !crouch ? 1f : 0f, 0.15f);
+        if (am.air > 0f) {
+            float a = am.air * am.air * (3f - 2f * am.air), fall = clamp((float) -dy * 1.2f, 0f, 1f) * a;
+            for (int r : new int[]{ARM_R, ARM_L, LEG_R, LEG_L}) vr[r][0] *= 1f - 0.6f * a;
+            vr[LEG_R][0] -= 0.45f * a;
+            vr[LEG_L][0] += 0.3f * a;
+            if (!holdsRight) vr[ARM_R][2] += 0.3f * a + 0.7f * fall;
+            if (!holdsLeft) vr[ARM_L][2] -= 0.3f * a + 0.7f * fall;
         }
 
         // katy rak zwyklej postaci (bez zmian z animacji modelu): przy jej dloni klient wlasciciela rysuje przedmiot
@@ -1137,13 +1617,13 @@ public final class PlayerDisplayManager {
         ItemStack using = player.getActiveItem();
         if (rightMain) {
             for (float[][] v : new float[][][]{vr, cv}) {
-                poseArm(v, false, leftPose, hx, hy, crouch, useTicks, using);
-                poseArm(v, true, rightPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, rig.cross, false, leftPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, rig.cross, true, rightPose, hx, hy, crouch, useTicks, using);
             }
         } else {
             for (float[][] v : new float[][][]{vr, cv}) {
-                poseArm(v, true, rightPose, hx, hy, crouch, useTicks, using);
-                poseArm(v, false, leftPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, rig.cross, true, rightPose, hx, hy, crouch, useTicks, using);
+                poseArm(v, rig.cross, false, leftPose, hx, hy, crouch, useTicks, using);
             }
         }
 
@@ -1169,6 +1649,7 @@ public final class PlayerDisplayManager {
         // kucanie (ramiona i glowa sa przyczepione do tulowia, wiec dziedzicza jego pochylenie)
         float sn = am.sneak;
         boolean hasBody = rig.body >= 0;
+        vr[BODY][0] += 0.17f * am.lean;
         if (sn > 0f) {
             if (!noSneak[BODY]) {
                 vr[BODY][0] += 0.5f * sn;
@@ -1221,20 +1702,19 @@ public final class PlayerDisplayManager {
         cv[ARM_R][2] += 0.05f;
         cv[ARM_L][2] -= 0.05f;
 
-        // --- uklad czesci bez animacji kodowej (spoczynek + animacje Blockbench)
-        Matrix4f[] nf = new Matrix4f[n];
-        for (int idx = 0; idx < n; idx++) {
-            int i = rig.order[idx];
-            Matrix4f m = rig.parent[i] >= 0 ? new Matrix4f(nf[rig.parent[i]]) : new Matrix4f();
-            float[] pv = rig.pivot[i];
-            float[] rs = rig.rest[i];
-            m.translate(pv[0] + bbPos[i][0], pv[1] + bbPos[i][1], pv[2] + bbPos[i][2]);
-            float rx = rs[0] + bbRot[i][0], ry = rs[1] + bbRot[i][1], rz = rs[2] + bbRot[i][2];
-            if (rx != 0f || ry != 0f || rz != 0f) m.rotateZYX(rz * DEG, ry * DEG, rx * DEG);
-            if (bbScale[i] != null) m.scale(nonZero(bbScale[i][0]), nonZero(bbScale[i][1]), nonZero(bbScale[i][2]));
-            m.translate(-pv[0], -pv[1], -pv[2]);
-            nf[i] = m;
+        // celowanie, tarcza, jedzenie: poze reki ustala przedmiot, wiec animacja chodu czy spoczynku jej nie przechyla
+        boolean acts = am.attackPlay.active() || am.emotePlay.active() || am.deathPlay.active();
+        am.aimR = approach(am.aimR, !acts && (aims(rightPose) || twoHanded(leftPose)) ? 1f : 0f, 0.25f);
+        am.aimL = approach(am.aimL, !acts && (aims(leftPose) || twoHanded(rightPose)) ? 1f : 0f, 0.25f);
+        if (am.aimR > 0f || am.aimL > 0f) {
+            for (int i = 0; i < n; i++) {
+                float keep = rig.armSide[i] == 1 ? 1f - am.aimR : rig.armSide[i] == 2 ? 1f - am.aimL : 1f;
+                if (keep < 1f) for (int a = 0; a < 3; a++) bbRot[i][a] *= keep;
+            }
         }
+
+        // --- uklad czesci bez animacji kodowej (spoczynek + animacje Blockbench)
+        Matrix4f[] nf = Rig.pose(rig, bbRot, bbPos, bbScale, loose(am, dx, dy, dz, teleported, bodyYaw, base.getYaw(), hx, k));
         // --- animacja kodowa w ukladzie modelu: tulow pochyla sie wokol szyi, ramiona i glowa sa do niego przyczepione
         Matrix4f[] cf = new Matrix4f[n];
         for (int i = 0; i < n; i++) {
@@ -1272,7 +1752,7 @@ public final class PlayerDisplayManager {
 
         // --- uklad korzenia: obrot ciala, pozy calej postaci
         Matrix4f root = new Matrix4f();
-        if (am.sneak > 0f) root.translate(0f, -2f * h * am.sneak, 0f);
+        if (am.sneak > 0f && !fullSneak) root.translate(0f, -2f * h * am.sneak, 0f);
         BlockFace bed = sleeping ? bedFacing(player) : null;
         if (sleeping) {
             // jak w grze: obrot wg kierunku lozka, a bez lozka wg obrotu ciala
@@ -1292,6 +1772,10 @@ public final class PlayerDisplayManager {
             root.rotateY(rot * DEG).rotateZ(90f * DEG).rotateY(270f * DEG);
         } else {
             root.rotateY((180f - bodyYaw) * DEG);
+            // bez wlasnej animacji smierci model przewraca sie na bok jak zwykla postac
+            if (am.deathTicks > 0 && rig.of(ModelAnimation.Kind.DEATH).isEmpty()) {
+                root.rotateZ(Math.min(1f, (float) Math.sqrt((am.deathTicks - 1) / 20f * 1.6f)) * 90f * DEG);
+            }
             if (riptide) {
                 root.rotateX((-90f - pitch) * DEG).rotateY(am.age * -75f * DEG);
             } else if (gliding) {
@@ -1310,13 +1794,26 @@ public final class PlayerDisplayManager {
             if (cf[i] != null) m.mul(cf[i]);
             g[i] = m.mul(nf[i]);
         }
+        am.pose = g;
+        am.poseBase = base;
+        am.posePx = k;
+        updateFlash(am);
         boolean scaleChanged = am.lastScale != scalePx;
         am.lastScale = scalePx;
+        float shadow = shadow(player, am);
+        if (am.root.getShadowRadius() != shadow) am.root.setShadowRadius(shadow);
         updateArmor(player, am);
         Vector3f tmpV = new Vector3f();
         int others = am.viewers;
-        // encje bez widzow i tak co sekunde przesuwamy za graczem (bez pakietow), aby nie zostaly w starym chunku
-        boolean keepUp = force || am.age % 20 == 0;
+        // czesci jada na encji prowadzacej, wiec wystarczy przesunac ja (takze bez widzow, zeby nie zostala w starym chunku)
+        float height = (float) player.getHeight();
+        boolean stood = am.lastHeight != height;
+        am.lastHeight = height;
+        currentRecipients = Math.max(others, 1);
+        moveRoot(am.root, flat(base, 0));
+        currentRecipients = 1;
+        moveRoot(am.ownRoot, flat(base, height));
+        if (am.ownerSees) mountOwn(player, am);
         // drobne, powolne zmiany (np. kolysanie rak w spoczynku) zbieramy i wysylamy co SLOW_TICKS tickow
         boolean slowTick = am.age % SLOW_TICKS == 0;
         // wlasciciel w F5: przedmiot rysuje jego klient przy dloni zwyklej postaci, wiec w jego kopii modelu
@@ -1329,41 +1826,52 @@ public final class PlayerDisplayManager {
             if (holdsRight) ownR = OwnArm.reach(g, rig.armR, rig.pivot, rig.gripR, clientHand(cr, cv[ARM_R], 1f, vf));
             if (holdsLeft) ownL = OwnArm.reach(g, rig.armL, rig.pivot, rig.gripL, clientHand(cr, cv[ARM_L], -1f, vf));
         }
+        boolean ownForce = force || scaleChanged || stood;
+        int own = am.ownerSees ? 1 : 0;
         for (PartState ps : am.parts) {
             int i = ps.partIndex;
             float[] pv = rig.pivot[i];
             g[i].transformPosition(tmpV.set(pv[0] - ps.shift.x, pv[1] - ps.shift.y, pv[2] - ps.shift.z));
-            Location target = new Location(world, base.getX() + tmpV.x * k, base.getY() + tmpV.y * k, base.getZ() + tmpV.z * k);
             Matrix4f mat = new Matrix4f().set3x3(g[i]).scale(scalePx);
+            // jak w grze: elytra zastepuje peleryne
+            if (rig.cape[i] && wearsElytra(am)) mat.scale(0.001f);
             // kazda kopia tylko wtedy, gdy ktos ja widzi; niewidoczna dogoni stan, gdy pojawi sie widz
-            syncPart(ps.display, ps.lastMat, target, mat, others, force || scaleChanged, keepUp, slowTick);
+            sync(ps.display, ps.lastMat, new Vector3f(tmpV).mul(k), mat, others, force || scaleChanged, slowTick);
             OwnArm oa = rig.armSide[i] == 1 ? ownR : rig.armSide[i] == 2 ? ownL : null;
             if (oa == null) {
-                syncPart(ps.own, ps.lastOwnMat, target, mat, am.ownerSees ? 1 : 0, force || scaleChanged, keepUp, slowTick);
+                sync(ps.own, ps.lastOwnMat, new Vector3f(tmpV).mul(k).sub(0f, height, 0f), mat, own, ownForce, slowTick);
             } else {
-                Vector3f o = oa.point(tmpV);
-                Location ownTarget = new Location(world, base.getX() + o.x * k, base.getY() + o.y * k, base.getZ() + o.z * k);
-                syncScaled(ps.own, ps.lastOwnMat, ownTarget, oa.rotation(g[i]), oa.scale(g[i]).mul(scalePx), 1,
-                        force || scaleChanged, keepUp, slowTick);
+                sync(ps.own, ps.lastOwnMat, oa.point(tmpV).mul(k).sub(0f, height, 0f), oa.rotation(g[i]), oa.scale(g[i]).mul(scalePx), own,
+                        ownForce, slowTick);
             }
         }
 
         for (ArmorState as : am.armor) {
             int i = as.fit.part();
+            as.spread(am.wingX, am.wingY, am.wingZ);
             Vector3f c = g[i].transformPosition(tmpV.set(as.center));
-            Location target = new Location(world, base.getX() + c.x * k, base.getY() + c.y * k, base.getZ() + c.z * k);
             Vector3f s = g[i].getScale(new Vector3f()).mul(as.size).mul(scalePx);
-            Quaternionf q = g[i].getNormalizedRotation(new Quaternionf());
-            syncScaled(as.display, as.lastMat, target, q, s, others, force || scaleChanged, keepUp, slowTick);
+            Quaternionf q = g[i].getUnnormalizedRotation(new Quaternionf()).mul(as.tilt);
+            sync(as.display, as.lastMat, new Vector3f(c).mul(k), q, s, others, force || scaleChanged, slowTick);
             OwnArm oa = rig.armSide[i] == 1 ? ownR : rig.armSide[i] == 2 ? ownL : null;
-            Location ownTarget = target;
+            Vector3f at = new Vector3f(c);
             if (oa != null) {
-                Vector3f o = oa.point(c);
-                ownTarget = new Location(world, base.getX() + o.x * k, base.getY() + o.y * k, base.getZ() + o.z * k);
-                q = oa.rotation(g[i]);
+                at = oa.point(c);
+                q = oa.rotation(g[i]).mul(as.tilt);
                 s = oa.scale(g[i]).mul(as.size).mul(scalePx);
             }
-            syncScaled(as.own, as.lastOwnMat, ownTarget, q, s, am.ownerSees ? 1 : 0, force || scaleChanged, keepUp, slowTick);
+            sync(as.own, as.lastOwnMat, at.mul(k).sub(0f, height, 0f), q, s, own, ownForce, slowTick);
+        }
+
+        if (am.hat != null && others > 0) {
+            // proporcje jak w grze: blok ma 10 px przy glowie 8 px, a glowa moba (8 px na dole bloku) jest powiekszona 1,1875 razy
+            float[] b = rig.headBox;
+            Matrix4f hg = g[rig.head];
+            boolean skull = ArmorItems.isSkull(am.lastHat);
+            Vector3f s = new Vector3f(b[3] - b[0], b[4] - b[1], b[5] - b[2]).div(9.9f).mul(skull ? 1.1875f : 0.625f);
+            Vector3f c = hg.transformPosition(tmpV.set((b[0] + b[3]) / 2f, (b[1] + b[4]) / 2f + (skull ? 4f * s.y : 0f), (b[2] + b[5]) / 2f));
+            sync(am.hat, am.lastHatMat, new Vector3f(c).mul(k), hg.getUnnormalizedRotation(new Quaternionf()).rotateY(skull ? 0f : PI),
+                    s.mul(hg.getScale(new Vector3f())).mul(scalePx), others, force || scaleChanged, slowTick);
         }
 
         // --- oswietlenie jak w grze: cala postac swieci swiatlem z miejsca gracza, a nie z pozycji kazdej czesci
@@ -1374,21 +1882,17 @@ public final class PlayerDisplayManager {
         if (others == 0) {
             am.lastRightMat.zero();
             am.lastLeftMat.zero();
-            if (keepUp) {
-                currentRecipients = 0;
-                moveDisplay(am.rightItem, base, false);
-                moveDisplay(am.leftItem, base, false);
-                moveDisplay(am.nametag, base, false);
-            }
+            currentRecipients = 0;
+            if (am.age % 20 == 0) moveDisplay(am.nametag, flat(base, 0), false);
         } else if (settings.heldItems) {
             currentRecipients = others;
-            float itemScale = Math.max(0.45f, Math.min(1.8f, scalePx));
+            float itemScale = Math.max(0.45f, Math.min(1.8f, scalePx)) * rig.spec.itemScale;
             ItemStack rightStack = rightMain ? mainStack : offStack;
             ItemStack leftStack = rightMain ? offStack : mainStack;
             am.lastRight = updateHeldItem(am.rightItem, rightStack, am.lastRight);
             am.lastLeft = updateHeldItem(am.leftItem, leftStack, am.lastLeft);
-            placeHeldItem(am, am.rightItem, true, g, root, cBody, vr, vo, base, k, itemScale, force, slowTick);
-            placeHeldItem(am, am.leftItem, false, g, root, cBody, vr, vo, base, k, itemScale, force, slowTick);
+            placeHeldItem(am, am.rightItem, true, g, root, cBody, vr, vo, k, itemScale, force, slowTick);
+            placeHeldItem(am, am.leftItem, false, g, root, cBody, vr, vo, k, itemScale, force, slowTick);
         }
 
         // --- nick nad glowa (tylko dla innych graczy)
@@ -1437,16 +1941,90 @@ public final class PlayerDisplayManager {
         }
         if (am.rightItem != null && am.rightItem.isValid()) am.rightItem.setBrightness(br);
         if (am.leftItem != null && am.leftItem.isValid()) am.leftItem.setBrightness(br);
+        if (am.hat != null && am.hat.isValid()) am.hat.setBrightness(br);
     }
 
-    private static boolean[] suppressed(Rig rig, ModelAnimation.Kind kind, boolean[] activeKinds) {
-        if (!activeKinds[kind.ordinal()]) return new boolean[6];
-        return rig.suppress[kind.ordinal()];
+    /** Role, ktorych kodowy ruch zastepuja wlasnie grajace animacje podanych rodzajow. */
+    private static boolean[] suppressed(List<AnimEntry> playing, ModelAnimation.Kind... kinds) {
+        boolean[] out = new boolean[6];
+        for (AnimEntry e : playing) {
+            for (ModelAnimation.Kind k : kinds) {
+                if (e.kind() != k) continue;
+                for (int r = 0; r < 6; r++) out[r] |= e.roles()[r];
+            }
+        }
+        return out;
+    }
+
+    /** Co kilkanascie sekund stojaca postac wykonuje losowy gest. */
+    private static void updateFidget(ActiveModel am, float wIdle) {
+        List<AnimEntry> list = am.rig.of(ModelAnimation.Kind.FIDGET);
+        if (list.isEmpty()) return;
+        java.util.concurrent.ThreadLocalRandom rnd = java.util.concurrent.ThreadLocalRandom.current();
+        if (am.fidgetPlay.active()) {
+            am.fidgetPlay.advance(0.05f);
+            if (!am.fidgetPlay.active() || wIdle < 0.05f) {
+                am.fidgetPlay.entry = null;
+                am.nextFidget = am.age + rnd.nextInt(200, 500);
+            }
+        } else if (am.age >= am.nextFidget && wIdle > 0.95f && !am.emotePlay.active()) {
+            am.fidgetPlay.start(list.get(rnd.nextInt(list.size())));
+        }
+    }
+
+    /** Sklada animacje z Blockbench w jedna poze (wartosci dodawane do pozycji spoczynkowej czesci). */
+    private record Layers(Molang.Ctx ctx, float[][] rot, float[][] pos, float[][] scale, List<AnimEntry> playing) {
+        /** @param partWeight dodatkowa waga dla kazdej czesci albo null */
+        void add(AnimEntry e, float time, float weight, float[] partWeight) {
+            add(e, time, weight, partWeight, null, 1f);
+        }
+
+        /** @param legs czesci, ktorych wymach jest mnozony przez gain (dluzszy krok) */
+        void add(AnimEntry e, float time, float weight, float[] partWeight, boolean[] legs, float gain) {
+            if (weight <= 0.001f) return;
+            float at = e.anim().wrapTime(time);
+            if (at < 0f) return;
+            playing.add(e);
+            ctx.animTime = at;
+            boolean over = e.anim().override;
+            float[] tmp = new float[3];
+            for (int b = 0; b < e.partIdx().length; b++) {
+                int i = e.partIdx()[b];
+                if (i < 0) continue;
+                float w = weight, own = partWeight == null ? 1f : partWeight[i];
+                float more = legs != null && legs[i] ? gain : 1f;
+                if (over) {
+                    w *= own;
+                    own = 1f;
+                    for (int c = 0; c < 3; c++) {
+                        rot[i][c] *= 1f - w;
+                        pos[i][c] *= 1f - w;
+                        if (scale[i] != null) scale[i][c] = 1f + (scale[i][c] - 1f) * (1f - w);
+                    }
+                }
+                ModelAnimation.BoneTrack tr = e.anim().bones.get(b);
+                if (ModelAnimation.sample(tr.rotation, at, ctx, tmp)) {
+                    // konwencja Blockbench: obrot X i Y odwrocony
+                    rot[i][0] -= tmp[0] * w * own * more;
+                    rot[i][1] -= tmp[1] * w;
+                    rot[i][2] += tmp[2] * w;
+                }
+                if (ModelAnimation.sample(tr.position, at, ctx, tmp)) {
+                    pos[i][0] -= tmp[0] * w;
+                    pos[i][1] += tmp[1] * w;
+                    pos[i][2] += tmp[2] * w;
+                }
+                if (ModelAnimation.sample(tr.scale, at, ctx, tmp)) {
+                    if (scale[i] == null) scale[i] = new float[]{1f, 1f, 1f};
+                    for (int c = 0; c < 3; c++) scale[i][c] *= 1f + (tmp[c] - 1f) * w;
+                }
+            }
+        }
     }
 
     /** Uklad przedmiotu w dloni: grupa item_right/item_left z Blockbench albo koniec reki. */
     private void placeHeldItem(ActiveModel am, ItemDisplay disp, boolean right, Matrix4f[] g, Matrix4f root, Matrix4f cBody,
-                               float[][] vr, float[][] vo, Location base, float k, float itemScale, boolean force, boolean slowTick) {
+                               float[][] vr, float[][] vo, float k, float itemScale, boolean force, boolean slowTick) {
         if (disp == null || !disp.isValid()) return;
         Rig rig = am.rig;
         int item = right ? rig.itemR : rig.itemL;
@@ -1469,10 +2047,8 @@ public final class PlayerDisplayManager {
             anchor = new float[]{side * 8f * h, 12f * h, -2f * h};
         }
         Vector3f p = frame.transformPosition(new Vector3f(anchor[0], anchor[1], anchor[2]));
-        moveDisplaySmooth(disp, new Location(base.getWorld(), base.getX() + p.x * k, base.getY() + p.y * k, base.getZ() + p.z * k), force, slowTick);
         Matrix4f mat = new Matrix4f().set3x3(frame).rotate(ITEM_ROT).scale(itemScale);
-        Matrix4f last = right ? am.lastRightMat : am.lastLeftMat;
-        sendMatrix(disp, last, mat, force, slowTick);
+        sync(disp, right ? am.lastRightMat : am.lastLeftMat, p.mul(k), mat, currentRecipients, force, slowTick);
     }
 
     /** Ustawia przedmiot tylko wtedy, gdy sie zmienil (zmiana slotu, podniesienie, wyrzucenie, zamiana rak). */
@@ -1531,12 +2107,17 @@ public final class PlayerDisplayManager {
         return stack.getType().isEdible() ? ArmPose.EAT : null;
     }
 
+    /** Pozy, w ktorych reka jest zajeta przedmiotem. */
+    private static boolean aims(ArmPose p) {
+        return p != ArmPose.EMPTY && p != ArmPose.ITEM;
+    }
+
     private static boolean twoHanded(ArmPose p) {
         return p == ArmPose.BOW || p == ArmPose.CROSSBOW_CHARGE || p == ArmPose.CROSSBOW_HOLD;
     }
 
     /** Pozy rak jak w HumanoidModel.poseRightArm/poseLeftArm (+ jedzenie i picie). */
-    private static void poseArm(float[][] vr, boolean right, ArmPose pose, float hx, float hy, boolean crouch, int useTicks, ItemStack using) {
+    private static void poseArm(float[][] vr, float cross, boolean right, ArmPose pose, float hx, float hy, boolean crouch, int useTicks, ItemStack using) {
         int a = right ? ARM_R : ARM_L;
         float side = right ? 1f : -1f;
         switch (pose) {
@@ -1552,9 +2133,9 @@ public final class PlayerDisplayManager {
             case BOW -> {
                 if (right) {
                     vr[ARM_R][1] = -0.1f + hy;
-                    vr[ARM_L][1] = 0.1f + hy + 0.4f;
+                    vr[ARM_L][1] = 0.1f + hy + 0.4f * cross;
                 } else {
-                    vr[ARM_R][1] = -0.1f + hy - 0.4f;
+                    vr[ARM_R][1] = -0.1f + hy - 0.4f * cross;
                     vr[ARM_L][1] = 0.1f + hy;
                 }
                 vr[ARM_R][0] = -PI / 2f + hx;
@@ -1568,17 +2149,17 @@ public final class PlayerDisplayManager {
                 int hold = right ? ARM_R : ARM_L, other = right ? ARM_L : ARM_R;
                 int quick = using == null ? 0 : using.getEnchantmentLevel(Enchantment.QUICK_CHARGE);
                 float max = Math.max(1, 25 - 5 * quick);
-                vr[hold][1] = right ? -0.8f : 0.8f;
+                vr[hold][1] = (right ? -0.8f : 0.8f) * cross;
                 vr[hold][0] = -0.97079635f;
                 vr[other][0] = vr[hold][0];
                 float f = Math.max(0f, Math.min(useTicks, max)) / max;
-                vr[other][1] = lerp(f, 0.4f, 0.85f) * (right ? 1f : -1f);
+                vr[other][1] = lerp(f, 0.4f, 0.85f) * (right ? cross : -cross);
                 vr[other][0] = lerp(f, vr[other][0], -PI / 2f);
             }
             case CROSSBOW_HOLD -> {
                 int hold = right ? ARM_R : ARM_L, other = right ? ARM_L : ARM_R;
-                vr[hold][1] = (right ? -0.3f : 0.3f) + hy;
-                vr[other][1] = (right ? 0.6f : -0.6f) + hy;
+                vr[hold][1] = (right ? -0.3f : 0.3f) * cross + hy;
+                vr[other][1] = (right ? 0.6f : -0.6f) * cross + hy;
                 vr[hold][0] = -PI / 2f + hx + 0.1f;
                 vr[other][0] = -1.5f + hx;
             }
@@ -1640,14 +2221,6 @@ public final class PlayerDisplayManager {
         } catch (Exception ignored) {
         }
         return null;
-    }
-
-    private static void applyMatrix(ItemDisplay disp, Matrix4f mat) {
-        if (disp == null || !disp.isValid()) return;
-        disp.setTransformationMatrix(mat);
-        // start interpolacji od biezacego ticka - klient plynnie przechodzi do nowej pozy
-        disp.setInterpolationDelay(0);
-        updateCounter += currentRecipients;
     }
 
     /** Przesuwa encje tylko wtedy, gdy faktycznie zmienila pozycje (porownanie z aktualna pozycja). */
@@ -1719,7 +2292,7 @@ public final class PlayerDisplayManager {
         }
 
         Quaternionf rotation(Matrix4f part) {
-            return new Quaternionf(turn).mul(part.getNormalizedRotation(new Quaternionf()));
+            return new Quaternionf(turn).mul(part.getUnnormalizedRotation(new Quaternionf()));
         }
 
         Vector3f scale(Matrix4f part) {
@@ -1727,12 +2300,16 @@ public final class PlayerDisplayManager {
         }
     }
 
-    /** Zmiana macierzy ponizej tego progu jest "powolna" i moze poczekac na slowTick. */
-    private static final float SLOW_EPS = 0.015f;
+    /** Zmiana (macierzy albo polozenia w blokach) ponizej tego progu jest "powolna" i moze poczekac na slowTick. */
+    private static final float SLOW_EPS = 0.012f;
     /** Odstep (w tickach) wysylania powolnych zmian; klient interpoluje je przez tyle samo tickow. */
     private static final int SLOW_TICKS = 4;
-    /** Przesuniecie (w blokach) ponizej tego progu jest powolne. */
-    private static final double SLOW_MOVE = 0.01;
+    /** Przez ile tickow klient dochodzi do nowej pozy (2 = nierowne pakiety nie szarpia ruchem). */
+    private static final int POSE_TICKS = 2;
+    /** Przez ile tickow klient przesuwa model innego gracza (tyle samo co zwykle postacie). */
+    private static final int GLIDE_TICKS = 3;
+    /** Jak dlugo zraniony model jest czerwony i jak dlugo widac przewracajace sie cialo (jak w grze). */
+    private static final int HURT_TICKS = 10, FALL_TICKS = 20;
 
     private static float maxDiff(Matrix4f a, Matrix4f b) {
         float d = 0f;
@@ -1742,98 +2319,380 @@ public final class PlayerDisplayManager {
         return d;
     }
 
+    /** Macierz 3x3 rozlozona na obrot i skale; gdy sie nie da (odbicie, skos), klient dostaje cala macierz. */
+    private static void sync(ItemDisplay disp, Matrix4f last, Vector3f off, Matrix4f mat, int recipients, boolean force, boolean slowTick) {
+        Vector3f x = new Vector3f(mat.m00(), mat.m01(), mat.m02()), y = new Vector3f(mat.m10(), mat.m11(), mat.m12()),
+                z = new Vector3f(mat.m20(), mat.m21(), mat.m22());
+        Vector3f scale = new Vector3f(x.length(), y.length(), z.length());
+        float skew = Math.max(Math.abs(x.dot(y)) / (scale.x * scale.y),
+                Math.max(Math.abs(y.dot(z)) / (scale.y * scale.z), Math.abs(x.dot(z)) / (scale.x * scale.z)));
+        if (skew < 0.02f && x.cross(y, new Vector3f()).dot(z) > 0f) {
+            sync(disp, last, off, mat.getUnnormalizedRotation(new Quaternionf()), scale, recipients, force, slowTick);
+        } else {
+            send(disp, last, new Matrix4f().translation(off).mul(mat), null, recipients, force, slowTick);
+        }
+    }
+
     /**
-     * Wysyla macierz tylko przy zmianie: szybka zmiana od razu (interpolacja 1 tick), drobna i powolna
-     * co SLOW_TICKS tickow z interpolacja na tyle tickow - ruch pozostaje plynny, a pakietow jest kilka razy mniej.
+     * Polozenie wzgledem encji prowadzacej, obrot i skala ida osobno: macierz klient rozklada za kazdym razem inaczej,
+     * przez co element o roznej skali na osiach krecilby sie miedzy klatkami.
      */
-    private static void sendMatrix(ItemDisplay disp, Matrix4f last, Matrix4f mat, boolean force, boolean slowTick) {
-        if (disp == null || !disp.isValid()) return;
+    private static void sync(ItemDisplay disp, Matrix4f last, Vector3f off, Quaternionf rot, Vector3f scale, int recipients,
+                             boolean force, boolean slowTick) {
+        send(disp, last, new Matrix4f().translationRotateScale(off, rot, scale),
+                new org.bukkit.util.Transformation(off, rot, scale, new Quaternionf()), recipients, force, slowTick);
+    }
+
+    /**
+     * Wysyla poze tylko przy zmianie: szybka zmiana od razu, drobna i powolna co SLOW_TICKS tickow z interpolacja
+     * na tyle tickow - ruch pozostaje plynny, a pakietow jest kilka razy mniej.
+     */
+    private static void send(ItemDisplay disp, Matrix4f last, Matrix4f mat, org.bukkit.util.Transformation tr, int recipients,
+                             boolean force, boolean slowTick) {
+        if (recipients <= 0 || disp == null || !disp.isValid()) {
+            last.zero();
+            return;
+        }
         float d = maxDiff(mat, last);
         int interp;
-        if (force || d > SLOW_EPS) interp = 1;
+        if (force) interp = 1;
+        else if (d > SLOW_EPS) interp = POSE_TICKS;
         else if (d > 1e-4f && slowTick) interp = SLOW_TICKS;
         else return;
         if (disp.getInterpolationDuration() != interp) disp.setInterpolationDuration(interp);
         last.set(mat);
-        applyMatrix(disp, mat);
+        if (tr != null) disp.setTransformation(tr);
+        else disp.setTransformationMatrix(mat);
+        // start interpolacji od biezacego ticka - klient plynnie przechodzi do nowej pozy
+        disp.setInterpolationDelay(0);
+        updateCounter += recipients;
     }
 
-    /** Jak moveDisplay, ale drobne przesuniecia (kolysanie dloni z przedmiotem) wysyla co SLOW_TICKS tickow. */
-    private static void moveDisplaySmooth(Display disp, Location target, boolean force, boolean slowTick) {
-        if (disp == null || !disp.isValid()) return;
-        Location cur = disp.getLocation();
-        double dx = cur.getX() - target.getX(), dy = cur.getY() - target.getY(), dz = cur.getZ() - target.getZ();
-        double dd = dx * dx + dy * dy + dz * dz;
-        int dur;
-        if (force || cur.getWorld() != target.getWorld() || dd > SLOW_MOVE * SLOW_MOVE) dur = 1;
-        else if (dd > 1e-8 && slowTick) dur = SLOW_TICKS;
-        else return;
-        if (disp.getTeleportDuration() != dur) disp.setTeleportDuration(dur);
-        disp.teleport(target);
+    private static void moveRoot(ItemDisplay root, Location target) {
+        if (root == null || !root.isValid()) return;
+        Location cur = root.getLocation();
+        if (cur.getWorld() == target.getWorld() && cur.distanceSquared(target) < 1e-8) return;
+        root.teleport(target, io.papermc.paper.entity.TeleportFlag.EntityState.RETAIN_PASSENGERS);
         updateCounter += currentRecipients;
     }
 
-    private static void syncPart(ItemDisplay disp, Matrix4f last, Location target, Matrix4f mat, int recipients,
-                                 boolean force, boolean keepUp, boolean slowTick) {
-        if (recipients <= 0) {
-            last.zero();
-            if (keepUp) {
-                currentRecipients = 0;
-                moveDisplay(disp, target, false);
-                currentRecipients = 1;
-            }
-            return;
+    /** Czesci, ktore cos zsadzilo z encji prowadzacej (np. inny plugin), wracaja na miejsce. */
+    private static void remount(ActiveModel am) {
+        if (am.root == null || !am.root.isValid() || am.ownRoot == null || !am.ownRoot.isValid()) return;
+        for (PartState ps : am.parts) {
+            ride(ps.display, am.root);
+            ride(ps.own, am.ownRoot);
         }
-        currentRecipients = recipients;
-        moveDisplay(disp, target, force);
-        sendMatrix(disp, last, mat, force, slowTick);
-        currentRecipients = 1;
+        for (ArmorState as : am.armor) {
+            ride(as.display, am.root);
+            ride(as.own, am.ownRoot);
+        }
+        ride(am.rightItem, am.root);
+        ride(am.leftItem, am.root);
+        ride(am.hat, am.root);
     }
 
+    private static void ride(Entity e, Entity root) {
+        if (e != null && e.isValid() && !root.equals(e.getVehicle())) root.addPassenger(e);
+    }
+
+    /** Klient wlasciciela wiezie jego kopie modelu na postaci; ponawiane, bo gra moze to zapomniec (odrodzenie, jazda). */
+    private void mountOwn(Player player, ActiveModel am) {
+        int riders = player.getPassengers().size();
+        if (riders != am.lastPassengers) {
+            am.lastPassengers = riders;
+            am.mountSoon = 3;
+        }
+        if (am.mountSoon <= 0 && am.age % 20 != 0) return;
+        if (am.mountSoon > 0) am.mountSoon--;
+        NmsSelfHider.mount(player, am.ownRoot);
+        updateCounter++;
+    }
+
+    // ------------------------------------------------------------ chod, bezwladnosc, zranienie, kamera
+
+    /** Skok (w blokach) miedzy tickami, po ktorym encje modelu powstaja na nowo. */
+    private static final double FAR_JUMP = 40;
+
     /**
-     * Jak syncPart, ale obrot i skala ida osobno: skala zbroi rozni sie na kazdej osi, a macierz klient
-     * rozklada za kazdym razem inaczej, przez co element krecilby sie miedzy klatkami.
+     * Kontrola widocznosci: gdy serwer uwaza, ze widz ma dana encje pokazana, a mimo to jej nie wysyla, pokazujemy ja jeszcze raz.
+     * Sprawdzane sa tylko widoczne encje modelu, ktorego encje prowadzaca widz juz dostal.
      */
-    private static void syncScaled(ItemDisplay disp, Matrix4f last, Location target, Quaternionf rot, Vector3f scale, int recipients,
-                                  boolean force, boolean keepUp, boolean slowTick) {
-        currentRecipients = Math.max(0, recipients);
-        if (recipients <= 0) {
-            last.zero();
-            if (keepUp) moveDisplay(disp, target, false);
-        } else if (disp.isValid()) {
-            moveDisplay(disp, target, force);
-            Matrix4f mat = new Matrix4f().rotation(rot).scale(scale);
-            float d = maxDiff(mat, last);
-            boolean fast = force || d > SLOW_EPS;
-            if (fast || (d > 1e-4f && slowTick)) {
-                int interp = fast ? 1 : SLOW_TICKS;
-                if (disp.getInterpolationDuration() != interp) disp.setInterpolationDuration(interp);
-                last.set(mat);
-                disp.setTransformation(new org.bukkit.util.Transformation(new Vector3f(), rot, scale, new Quaternionf()));
-                disp.setInterpolationDelay(0);
-                updateCounter += currentRecipients;
+    private void checkTracked(ActiveModel am) {
+        for (boolean own : new boolean[]{false, true}) {
+            ItemDisplay root = own ? am.ownRoot : am.root;
+            if (root == null || !root.isValid()) continue;
+            Set<Player> to = root.getTrackedBy();
+            if (to.isEmpty()) continue;
+            for (Entity e : root.getPassengers()) {
+                Set<Player> has = e.getTrackedBy();
+                if (has.size() >= to.size()) continue;
+                for (Player v : to) {
+                    Map<Integer, Entity> shown = shownByViewer.get(v.getUniqueId());
+                    if (has.contains(v) || shown == null || !shown.containsKey(e.getEntityId())) continue;
+                    v.hideEntity(plugin, e);
+                    v.showEntity(plugin, e);
+                    retracked++;
+                }
             }
         }
-        currentRecipients = 1;
+    }
+
+    /** Ile razy trzeba bylo ponownie pokazac zgubiona encje (diagnostyka). */
+    private long retracked;
+
+    private static float playerScale(Player p) {
+        org.bukkit.attribute.AttributeInstance a = p.getAttribute(org.bukkit.attribute.Attribute.SCALE);
+        return a == null ? 1f : clamp((float) a.getValue(), 0.1f, 8f);
+    }
+
+    /** Animacja chodu idzie tak szybko, jak postac: dlugosc kroku znamy z ruchu stop, wiec nie slizgaja sie po ziemi. */
+    private static void advanceGait(ActiveModel am, double dx, double dz, boolean teleported, float k, float creep) {
+        if (teleported) dx = dz = 0;
+        double yaw = Math.toRadians(Float.isNaN(am.bodyYaw) ? 0f : am.bodyYaw);
+        double dist = Math.sqrt(dx * dx + dz * dz);
+        double ahead = -Math.sin(yaw) * dx + Math.cos(yaw) * dz;
+        float speed = (float) (dist * 20.0) * (ahead < -0.3 * dist ? -1f : 1f);
+        am.gaitSpeed += (speed - am.gaitSpeed) * 0.45f;
+        if (am.walkSpeed < 0.01f) return;
+        float[] walk = cycle(am.rig, ModelAnimation.Kind.WALK), run = cycle(am.rig, ModelAnimation.Kind.RUN),
+                sneak = cycle(am.rig, ModelAnimation.Kind.SNEAK_WALK);
+        // cykl na sekunde wg dlugosci kroku; bez niej tempo z animacji
+        am.walkGain = gain(walk, am, k);
+        am.runGain = gain(run, am, k);
+        am.sneakGain = gain(sneak, am, k);
+        float rate = lerp(creep, lerp(am.run, cadence(walk, am, k, am.walkGain, MAX_CADENCE), cadence(run, am, k, am.runGain, MAX_CADENCE * 1.3f)),
+                cadence(sneak, am, k, am.sneakGain, MAX_CADENCE));
+        am.walkAnimTime += rate * 0.05f;
+    }
+
+    /** Dlugosc (s) i krok (px) pierwszej animacji danego rodzaju; null = brak. */
+    private static float[] cycle(Rig rig, ModelAnimation.Kind kind) {
+        List<AnimEntry> list = rig.of(kind);
+        return list.isEmpty() ? null : new float[]{list.getFirst().anim().effectiveLength(), list.getFirst().stride()};
+    }
+
+    /** O ile wydluzyc krok: za wolna animacja nadrabia po czesci tempem, a po czesci szerszym wymachem nog. */
+    private static float gain(float[] cycle, ActiveModel am, float k) {
+        if (cycle == null || cycle[0] <= 0.01f || cycle[1] <= 0f) return 1f;
+        float slow = Math.abs(am.gaitSpeed) * cycle[0] / (cycle[1] * k);
+        return slow <= 1f ? 1f : Math.min(MAX_GAIN, (float) Math.pow(slow, 0.45));
+    }
+
+    private static float cadence(float[] cycle, ActiveModel am, float k, float gain, float max) {
+        if (cycle == null || cycle[0] <= 0.01f) return 1f;
+        float natural = 1f / cycle[0];
+        if (cycle[1] <= 0f) return natural * clamp(am.walkSpeed / 0.86f, 0.5f, 1.8f);
+        max = Math.max(max, natural);
+        return clamp(am.gaitSpeed / (cycle[1] * k * gain), -max, max);
+    }
+
+    /** Najszybszy chod (cykle na sekunde, tyle co zwykla postac) i najwieksze wydluzenie kroku. */
+    private static final float MAX_CADENCE = 1.85f, MAX_GAIN = 1.65f;
+
+    private Quaternionf[] loose(ActiveModel am, double dx, double dy, double dz, boolean teleported, float bodyYaw, float yaw, float headX, float k) {
+        if (!settings.looseParts) return null;
+        float bodyTurn = Float.isNaN(am.prevBodyYaw) ? 0f : -wrapDegrees(bodyYaw - am.prevBodyYaw) * DEG;
+        float headTurn = Float.isNaN(am.prevYaw) ? 0f : -wrapDegrees(yaw - am.prevYaw) * DEG;
+        am.prevBodyYaw = bodyYaw;
+        am.prevYaw = yaw;
+        if (teleported || Math.abs(dy) > 8) {
+            am.loose.reset();
+            return null;
+        }
+        Vector3f vel = new Vector3f((float) dx, (float) dy, (float) dz).rotateY(-(180f - bodyYaw) * DEG);
+        return am.rig.sway.step(am.loose, am.rig.n, vel, bodyTurn, headTurn, headX, k, 1f - Math.max(am.swim, am.fly));
+    }
+
+    private void updateFlash(ActiveModel am) {
+        boolean red = am.flash > 0 || am.deathTicks > 0 && am.rig.of(ModelAnimation.Kind.DEATH).isEmpty();
+        if (am.flash > 0) am.flash--;
+        if (red == am.flashed) return;
+        am.flashed = red;
+        for (PartState ps : am.parts) {
+            if (ps.display.isValid()) ps.display.setItemStack(createPartItem(am.model.id, ps.renderIndex, false, red));
+            if (ps.own.isValid()) ps.own.setItemStack(createPartItem(am.model.id, ps.renderIndex, true, red));
+        }
+    }
+
+    /** Barwa zranionego modelu (czesci mnozy sie przez nia kolor tekstury). */
+    private static final int HURT_COLOR = 0xFF8080;
+
+    /** Kamera F5 dalej od duzych modeli; modyfikator jest tymczasowy, wiec nie zapisuje sie w danych gracza. */
+    private void syncCamera(Player player, ActiveModel am) {
+        org.bukkit.attribute.AttributeInstance a = player.getAttribute(org.bukkit.attribute.Attribute.CAMERA_DISTANCE);
+        if (a == null) return;
+        NamespacedKey key = new NamespacedKey(plugin, "model_camera");
+        double add = 0;
+        if (am != null && settings.cameraDistance && am.ownerSees) {
+            double px = HEIGHT_FACTOR * am.rig.spec.scale * settings.modelScale / 16.0;
+            double size = Math.max(am.rig.topPx * px / 2.0, am.rig.reach * px / 1.2);
+            add = Math.round(4.0 * Math.max(0.0, Math.min(1.5, size - 1.0)) * 10.0) / 10.0;
+        }
+        org.bukkit.attribute.AttributeModifier cur = a.getModifier(key);
+        if (cur == null ? add == 0 : Math.abs(cur.getAmount() - add) < 1e-6) return;
+        if (cur != null) a.removeModifier(key);
+        if (add > 0) a.addTransientModifier(new org.bukkit.attribute.AttributeModifier(key, add, org.bukkit.attribute.AttributeModifier.Operation.ADD_NUMBER));
+    }
+
+    // ------------------------------------------------------------ trafienia w model
+
+    private final Set<org.bukkit.entity.Projectile> projectiles = new HashSet<>();
+    /** Napastnik -> tick, w ktorym gra sama zaliczyla mu trafienie w istote. */
+    private final Map<UUID, Long> vanillaHits = new HashMap<>();
+
+    private record ModelHit(Player target, double distance) {}
+
+    /** Pierwszy model na drodze odcinka (poza zwykla postacia gracza, bo ta gra sprawdza sama). */
+    private ModelHit hitModel(org.bukkit.util.Vector from, org.bukkit.util.Vector dir, double max, World world, double grow, Entity skip) {
+        ModelHit best = null;
+        for (ActiveModel am : active.values()) {
+            if (am.pose == null || am.poseBase.getWorld() != world) continue;
+            Player p = Bukkit.getPlayer(am.owner);
+            if (p == null || p.equals(skip) || p.isDead() || p.getGameMode() == GameMode.SPECTATOR || isInvisible(p)) continue;
+            Location b = am.poseBase;
+            double far = max + 6 * am.posePx * 16;
+            if (from.distanceSquared(b.toVector()) > far * far) continue;
+            if (p.getBoundingBox().rayTrace(from, dir, max) != null) continue;
+            Vector3f o = new Vector3f((float) (from.getX() - b.getX()), (float) (from.getY() - b.getY()), (float) (from.getZ() - b.getZ())).div(am.posePx);
+            Vector3f d = new Vector3f((float) dir.getX(), (float) dir.getY(), (float) dir.getZ()).div(am.posePx);
+            for (int i = 0; i < am.rig.n; i++) {
+                float[] box = am.rig.hitBox[i];
+                if (box == null || Math.abs(am.pose[i].determinant()) < 1e-3f) continue;
+                Matrix4f inv = am.pose[i].invert(new Matrix4f());
+                float g = 0.5f + (float) (grow / am.posePx);
+                float t = slab(inv.transformPosition(new Vector3f(o)), inv.transformDirection(new Vector3f(d)), box, g);
+                if (t >= 0f && t <= max && (best == null || t < best.distance())) best = new ModelHit(p, t);
+            }
+        }
+        return best;
+    }
+
+    /** Odleglosc wejscia polprostej w pudelko powiekszone o g albo -1. */
+    static float slab(Vector3f o, Vector3f d, float[] box, float g) {
+        float lo = 0f, hi = Float.MAX_VALUE;
+        for (int a = 0; a < 3; a++) {
+            float mn = box[a] - g, mx = box[a + 3] + g, v = d.get(a), s = o.get(a);
+            if (Math.abs(v) < 1e-7f) {
+                if (s < mn || s > mx) return -1f;
+                continue;
+            }
+            float t1 = (mn - s) / v, t2 = (mx - s) / v;
+            lo = Math.max(lo, Math.min(t1, t2));
+            hi = Math.min(hi, Math.max(t1, t2));
+        }
+        return lo <= hi ? lo : -1f;
+    }
+
+    public void onVanillaAttack(Player attacker) {
+        vanillaHits.put(attacker.getUniqueId(), ticks);
+    }
+
+    /** Klikniecie w powietrze lub blok, na ktorego drodze stoi czesc modelu: zalicza zwykly cios. @return czy trafil */
+    public boolean onLeftClick(Player attacker) {
+        if (!settings.preciseHitboxes || active.isEmpty() || attacker.getGameMode() == GameMode.SPECTATOR || !isPackReady(attacker)) return false;
+        if (vanillaHits.getOrDefault(attacker.getUniqueId(), -1L) == ticks) return false;
+        org.bukkit.attribute.AttributeInstance range = attacker.getAttribute(org.bukkit.attribute.Attribute.ENTITY_INTERACTION_RANGE);
+        double max = range == null ? 3.0 : range.getValue();
+        Location eye = attacker.getEyeLocation();
+        org.bukkit.util.Vector dir = eye.getDirection();
+        ModelHit hit = hitModel(eye.toVector(), dir, max, eye.getWorld(), 0.0, attacker);
+        if (hit == null || !seesModel(attacker, hit.target()) || attacker.getVehicle() == hit.target()) return false;
+        if (hit.distance() > 0.05 && eye.getWorld().rayTraceBlocks(eye, dir, hit.distance(), org.bukkit.FluidCollisionMode.NEVER, false) != null) return false;
+        onVanillaAttack(attacker);
+        ActiveModel am = active.get(attacker.getUniqueId());
+        if (am != null) am.hitTick = ticks;
+        attacker.attack(hit.target());
+        return true;
+    }
+
+    /** Zmiana trybu gry zmienia to, kogo gracz ma widziec. */
+    public void refreshSoon() {
+        armorDirty = true;
+    }
+
+    private boolean seesModel(Player viewer, Player target) {
+        ActiveModel am = active.get(target.getUniqueId());
+        Map<Integer, Entity> shown = shownByViewer.get(viewer.getUniqueId());
+        return am != null && shown != null && shown.containsKey(am.root.getEntityId());
+    }
+
+    /** Podswietlenie (glowing) rysuje sie na modelu, w kolorze druzyny jak w grze. */
+    private static void syncGlow(Player player, ActiveModel am) {
+        boolean glow = player.isGlowing() || player.hasPotionEffect(PotionEffectType.GLOWING);
+        org.bukkit.Color color = null;
+        if (glow) {
+            Team t = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(player.getName());
+            if (t != null && t.hasColor()) color = org.bukkit.Color.fromRGB(t.color().value());
+        }
+        if (glow == am.glowing && java.util.Objects.equals(color, am.glowColor)) return;
+        am.glowing = glow;
+        am.glowColor = color;
+        for (Entity e : am.entities()) {
+            if (e == am.root || e == am.ownRoot || e == am.nametag) continue;
+            e.setGlowing(glow);
+            ((Display) e).setGlowColorOverride(color);
+        }
+    }
+
+    public void onProjectile(org.bukkit.entity.Projectile p) {
+        if (settings.preciseHitboxes && !active.isEmpty() && !(p instanceof org.bukkit.entity.FishHook)) projectiles.add(p);
+    }
+
+    /** Strzaly i inne pociski trafiaja w widoczny model, zanim przeleca obok zwyklej postaci. */
+    private void flyProjectiles() {
+        if (projectiles.isEmpty()) return;
+        for (java.util.Iterator<org.bukkit.entity.Projectile> it = projectiles.iterator(); it.hasNext(); ) {
+            org.bukkit.entity.Projectile p = it.next();
+            if (!p.isValid() || p.getTicksLived() > 1200 || p instanceof org.bukkit.entity.AbstractArrow a && a.isInBlock()) {
+                it.remove();
+                continue;
+            }
+            org.bukkit.util.Vector v = p.getVelocity();
+            double len = v.length();
+            if (len < 0.05) continue;
+            Entity shooter = p.getShooter() instanceof Entity e ? e : null;
+            org.bukkit.util.Vector dir = v.clone().multiply(1.0 / len);
+            Location at = p.getLocation();
+            ModelHit hit = hitModel(at.toVector(), dir, len, p.getWorld(), 0.1, shooter);
+            if (hit == null) continue;
+            if (hit.distance() > 0.05 && p.getWorld().rayTraceBlocks(at, dir, hit.distance(), org.bukkit.FluidCollisionMode.NEVER, true) != null) continue;
+            it.remove();
+            p.hitEntity(hit.target());
+        }
+    }
+
+    // ------------------------------------------------------------ teleportacja
+
+    /** Przed teleportem: widzowie w miejscu docelowym od razu przestaja widziec zwykla postac, zamiast mignac nia na chwile. */
+    public void onTeleport(Player player, Location to) {
+        if (to == null || to.getWorld() == null) return;
+        double lim = settings.updateRange * settings.updateRange;
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            if (other.equals(player) || other.getWorld() != to.getWorld() || other.getLocation().distanceSquared(to) > lim) continue;
+            if (active.containsKey(player.getUniqueId()) && isPackReady(other)) setHidden(other, player, true);
+            if (active.containsKey(other.getUniqueId()) && isPackReady(player)) setHidden(player, other, true);
+        }
+        armorDirty = true;
     }
 
     // ------------------------------------------------------------ zbroja
 
     /** Tworzy, zmienia i usuwa elementy zbroi zgodnie z tym, co gracz ma na sobie. */
     private void updateArmor(Player player, ActiveModel am) {
-        boolean changed = false;
+        boolean changed = updateHat(player, am);
         for (int slot = 0; slot < 4; slot++) {
             ArmorItems.Look look = settings.armor ? ArmorItems.look(ArmorItems.worn(player, slot), slot) : null;
             ArmorItems.Look before = am.looks[slot];
             if (java.util.Objects.equals(look, before)) continue;
             am.looks[slot] = look;
             final int s = slot;
-            if (look != null && before != null && look.material().equals("turtle_scute") == before.material().equals("turtle_scute")) {
+            if (look != null && before != null && sameShape(look.material(), before.material()) && (look.trim() == null) == (before.trim() == null)) {
                 // ten sam zestaw elementow, inny material
                 for (ArmorState as : am.armor) {
                     if (as.fit.piece().slot != s) continue;
-                    as.display.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), false));
-                    as.own.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), true));
+                    as.display.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), false, as.trim));
+                    as.own.setItemStack(ArmorItems.displayItem(armorMark, look, as.fit.piece(), true, as.trim));
                 }
                 continue;
             }
@@ -1848,15 +2707,72 @@ public final class PlayerDisplayManager {
             for (ArmorFit.Fitted f : am.rig.armor) {
                 if (f.piece().slot != s || !pl.mcmodels.pack.ArmorPack.available(look.material(), f.piece())) continue;
                 Location loc = player.getLocation();
-                am.armor.add(new ArmorState(f,
-                        spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), false)),
-                        spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), true))));
+                for (boolean trim : look.trim() == null ? new boolean[]{false} : new boolean[]{false, true}) {
+                    ArmorState as = new ArmorState(f, trim,
+                            spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), false, trim)),
+                            spawnDisplay(loc.getWorld(), loc, ArmorItems.displayItem(armorMark, look, f.piece(), true, trim)));
+                    am.root.addPassenger(as.display);
+                    am.ownRoot.addPassenger(as.own);
+                    am.armor.add(as);
+                }
             }
         }
         if (changed) {
             am.lastLight = -1; // nowe encje potrzebuja oswietlenia
             armorDirty = true;
         }
+    }
+
+    /** Przedmiot na glowie, ktory nie jest helmem (dynia, glowa moba, blok). */
+    private boolean updateHat(Player player, ActiveModel am) {
+        ItemStack hat = settings.armor && am.rig.headBox != null && ArmorItems.isHat(ArmorItems.worn(player, 0)) ? ArmorItems.worn(player, 0) : null;
+        if (hat == null) {
+            if (am.hat == null) return false;
+            dropDisplay(am.hat);
+            am.hat = null;
+            am.lastHat = null;
+            return true;
+        }
+        boolean fresh = am.hat == null || !am.hat.isValid();
+        if (fresh) {
+            am.hat = spawnDisplay(player.getWorld(), player.getLocation(), null);
+            am.hat.setItemDisplayTransform(ItemDisplayTransform.HEAD);
+            am.root.addPassenger(am.hat);
+            am.lastHat = null;
+            am.lastHatMat.zero();
+        }
+        am.lastHat = updateHeldItem(am.hat, hat, am.lastHat);
+        return fresh;
+    }
+
+    /** Czy oba materialy maja te same elementy (zolw to sam helm, elytra to skrzydla). */
+    private static boolean sameShape(String a, String b) {
+        for (String odd : new String[]{"turtle_scute", pl.mcmodels.pack.ArmorPack.ELYTRA}) if (a.equals(odd) != b.equals(odd)) return false;
+        return true;
+    }
+
+    private static boolean wearsElytra(ActiveModel am) {
+        return am.looks[1] != null && am.looks[1].material().equals(pl.mcmodels.pack.ArmorPack.ELYTRA);
+    }
+
+    /** Elytra jak w grze: zlozona na plecach, uchylona przy kucaniu, w locie rozlozona tym szerzej, im plasciej leci gracz. */
+    private static void updateElytra(ActiveModel am, boolean gliding, boolean crouch, double dx, double dy, double dz) {
+        float x = 15f * DEG, y = 0f, z = -15f * DEG;
+        if (gliding) {
+            float open = 1f;
+            double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dy < 0 && len > 1e-4) open = 1f - (float) Math.pow(-dy / len, 1.5);
+            x = lerp(open, 15f, 20f) * DEG;
+            z = lerp(open, -15f, -90f) * DEG;
+        } else if (crouch) {
+            // w grze 40 stopni, ale tu skrzydla pochylaja sie juz razem z tulowiem (28,6)
+            x = 11.4f * DEG;
+            y = 5f * DEG;
+            z = -45f * DEG;
+        }
+        am.wingX += (x - am.wingX) * 0.3f;
+        am.wingY += (y - am.wingY) * 0.3f;
+        am.wingZ += (z - am.wingZ) * 0.3f;
     }
 
     /** Pojawily sie lub zniknely encje zbroi - trzeba je pokazac widzom. */
@@ -1915,6 +2831,11 @@ public final class PlayerDisplayManager {
     /** Liczba aktualizacji encji modeli w ostatniej sekundzie (diagnostyka wydajnosci, /models info). */
     public long updatesPerSecond() {
         return lastUpdateRate;
+    }
+
+    /** Ile razy trzeba bylo ponownie pokazac encje zgubiona przez serwer (/models info). */
+    public long retracked() {
+        return retracked;
     }
 
     /** Liczba aktywnych modeli graczy. */

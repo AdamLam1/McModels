@@ -79,6 +79,45 @@ final class NmsSelfHider {
 
     private static Method getValue;
 
+    private static boolean mountFailed;
+    private static Object passengersCodec;
+    private static Method decode;
+    private static Constructor<?> bufCtor;
+    private static Method writeVarInt, writeVarIntArray;
+
+    /**
+     * Mowi klientowi gracza, ze encja jedzie na jego postaci (na serwerze nic sie nie zmienia). Klient przesuwa ja wtedy
+     * razem z postacia, bez opoznienia sieci. Prawdziwi pasazerowie gracza zostaja na liscie.
+     */
+    static void mount(Player player, org.bukkit.entity.Entity rider) {
+        if (mountFailed || failed) return;
+        try {
+            Object handle = player.getClass().getMethod("getHandle").invoke(player);
+            ClassLoader cl = handle.getClass().getClassLoader();
+            init(cl);
+            if (passengersCodec == null) {
+                Class<?> buf = cl.loadClass("net.minecraft.network.FriendlyByteBuf");
+                bufCtor = buf.getConstructor(cl.loadClass("io.netty.buffer.ByteBuf"));
+                writeVarInt = buf.getMethod("writeVarInt", int.class);
+                writeVarIntArray = buf.getMethod("writeVarIntArray", int[].class);
+                decode = cl.loadClass("net.minecraft.network.codec.StreamDecoder").getMethod("decode", Object.class);
+                passengersCodec = cl.loadClass("net.minecraft.network.protocol.game.ClientboundSetPassengersPacket").getField("STREAM_CODEC").get(null);
+            }
+            List<org.bukkit.entity.Entity> real = player.getPassengers();
+            int[] ids = new int[real.size() + 1];
+            for (int i = 0; i < real.size(); i++) ids[i] = real.get(i).getEntityId();
+            ids[real.size()] = rider.getEntityId();
+            Object raw = cl.loadClass("io.netty.buffer.Unpooled").getMethod("buffer").invoke(null);
+            Object buf = bufCtor.newInstance(raw);
+            writeVarInt.invoke(buf, player.getEntityId());
+            writeVarIntArray.invoke(buf, (Object) ids);
+            sendMethod.invoke(connectionField.get(handle), decode.invoke(passengersCodec, buf));
+        } catch (Throwable t) {
+            mountFailed = true;
+            org.bukkit.Bukkit.getLogger().warning("[McModels] Nie mozna zwiazac modelu z postacia u wlasciciela (refleksja NMS): " + t);
+        }
+    }
+
     private static void init(ClassLoader cl) throws Exception {
         if (flagsAccessorField != null) return;
         Class<?> entityCls = cl.loadClass("net.minecraft.world.entity.Entity");

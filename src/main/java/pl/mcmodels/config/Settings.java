@@ -25,6 +25,12 @@ public final class Settings {
     public boolean heldItems;
     public boolean armor;
     public boolean idleSway;
+    /** Bezwladnosc luznych czesci (ogony, wlosy, peleryny). */
+    public boolean looseParts;
+    /** Trafienia bronia i pociskami w widoczny model, a nie tylko w prostopadloscian zwyklej postaci. */
+    public boolean preciseHitboxes;
+    /** Kamera F5 odsuwa sie od duzych modeli. */
+    public boolean cameraDistance;
 
     /** Wlasne GUI menu /models z paczki zasobow (dla graczy, ktorzy ja wczytali). */
     public boolean customGui;
@@ -57,6 +63,9 @@ public final class Settings {
         heldItems = c.getBoolean("player-model.held-items", true);
         armor = c.getBoolean("player-model.armor", true);
         idleSway = c.getBoolean("player-model.idle-sway", false);
+        looseParts = c.getBoolean("player-model.loose-parts", true);
+        preciseHitboxes = c.getBoolean("player-model.precise-hitboxes", true);
+        cameraDistance = c.getBoolean("player-model.camera-distance", true);
         customGui = c.getBoolean("menu.custom-gui", true);
         prefix = c.getString("messages.prefix", "<gradient:#7c5cff:#2ad4ff><bold>McModels</bold></gradient> <dark_gray>•</dark_gray> ");
     }

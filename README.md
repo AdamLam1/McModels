@@ -36,13 +36,18 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 - 🧍 **Modele 3D zamiast postaci gracza** — każda część modelu to osobna encja `ItemDisplay`, sterowana przez serwer.
 - 🎨 **Skórki 2D 64×64** wyświetlane jako model 3D (klasyczna i slim budowa ciała).
 - 🗡️ **Przedmiot w dłoni** (główna i druga ręka) porusza się razem z ręką i zmienia się od razu po zmianie slotu, podniesieniu, wyrzuceniu czy zamianie rąk (F).
-- 🛡️ **Zbroja na modelu** — noszona zbroja (skóra z kolorem farby, kolczuga, miedź, żelazo, złoto, diament, netheryt, skorupa żółwia) dopasowuje się do kształtu każdego modelu, także wgranego, razem z blaskiem zaklęć.
+- 🛡️ **Zbroja na modelu** — noszona zbroja (skóra z kolorem farby, kolczuga, miedź, żelazo, złoto, diament, netheryt, skorupa żółwia) dopasowuje się do kształtu każdego modelu, także wgranego, razem z ozdobami (armor trims) i blaskiem zaklęć. Elytra składa się i rozkłada jak w grze, a dynia czy głowa moba siedzi na głowie modelu.
 - 👊 **Zamach ręki** przy uderzeniu, kopaniu, stawianiu bloku i użyciu przedmiotu.
+- 🎯 **Trafienia w to, co widać**: ciosy i pociski trafiają także w części modelu wystające poza zwykłą postać. Zwykła postać jest nadal na miejscu, więc działa też popychanie i normalne obrażenia.
+- 🏃 **Kroki dopasowane do prędkości**: długość i tempo kroku wynikają z prawdziwego ruchu, a przy cofaniu model idzie tyłem.
+- 🌬️ **Ogony, włosy, peleryny i szaliki** zostają w tyle przy biegu, obrocie i spadaniu.
+- 💥 **Obrażenia i śmierć**: model błyska na czerwono i przewraca się jak postać w grze albo odgrywa własną animację.
 - 🧘 **Pozy jak u gracza**: kucanie, pływanie, lot na elytrze, siedzenie w pojeździe, sen w łóżku, łuk, kusza, jedzenie i picie, tarcza, trójząb, luneta, róg.
 - 🏷️ **Nick nad głową** z kolorem i prefiksem drużyny, przygaszony przy kucaniu, z obsługą ukrytych nicków i niewidzialności.
-- 🐲 **13 szczegółowych modeli 3D** (do 100 kostek każdy, cieniowane tekstury pixel-art), w tym 7 mobów (creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan), z animacjami i ruchomymi detalami: peleryny, ogony, szczęki, skrzydła.
+- 🐲 **19 szczegółowych modeli 3D**: 13 własnych (do 100 kostek każdy, cieniowane tekstury pixel-art) i 6 od autorów z Blockbench Workshop, w tym 7 mobów (creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan), z animacjami i ruchomymi detalami: peleryny, ogony, szczęki, skrzydła.
 - ✨ **Świecące części**: oczy, wizjery i płomienie mają pełną jasność także w nocy.
-- 🎬 **Animacje z Blockbench** (`idle`, `walk`, `sneak`, `attack`, `swim`, `fly`, `sit` i dowolne zapętlone, np. ogon czy skrzydła), z wyrażeniami Molang.
+- 🎬 **Animacje z Blockbench** (`idle`, `walk`, `run`, `sneak`, `attack`, `jump`, `hurt`, `death`, `swim`, `fly`, `sit` i dowolne zapętlone, np. ogon czy skrzydła), z wyrażeniami Molang.
+- 💃 **Emotki**: `/models emote <nazwa>` odtwarza gest lub taniec wybranego modelu, a ruch go przerywa.
 - 🖼️ **Własne GUI menu** z paczki zasobów, jak na dużych serwerach: własne tło okna, karty, przyciski z ikonami, napisy w dowolnym miejscu, ramka zaznaczenia i własny styl dymków podpowiedzi. Gracze bez paczki widzą klasyczne menu ze skrzyni.
 - 🌐 **Panel WWW** do wgrywania skórek i modeli prosto z przeglądarki, z jednorazowym linkiem z gry.
 - 📦 **Paczka zasobów generowana automatycznie** i wysyłana graczom przez wbudowany serwer HTTP.
@@ -90,6 +95,27 @@ Siedem modeli inspirowanych mobami z Minecrafta, z własnymi teksturami pixel-ar
 Modele są opisane w [`tools/models3d.py`](tools/models3d.py) (narzędzia: [`tools/mm3d.py`](tools/mm3d.py) — materiały z cieniowaniem,
 pakowanie tekstur, podgląd) i generowane skryptem [`tools/generate_assets.py`](tools/generate_assets.py), a ich pliki
 `model.json` (w `src/main/resources/builtin/models/`) są też gotowym przykładem animacji z keyframe'ami i Molangiem.
+
+### Modele z Blockbench Workshop
+
+Sześć modeli innych autorów, przeniesionych do pluginu z dopasowaną zbroją, chwytem przedmiotów i pełnym zestawem animacji
+(spoczynek, chód, bieg, kucanie, skok, ataki, obrażenia, śmierć, siedzenie, lot, gest w bezczynności):
+
+<img src="docs/images/workshop.png" alt="Modele z Blockbench Workshop: postawa, chód, emotka, zbroja i miecz" width="100%">
+
+| Model | Autor | Detale | Emotki |
+|---|---|---|---|
+| **Morghul, Bestia Otchłani** (`morghul`) | [nyxaris](https://blockbenchworkshop.com/model/nyxaris/morghul-bestia-otchlani) | łapa-młot i szpony, świecące kryształy, ogon z czterech członów | `promien`, `ryk`, `szal` |
+| **Redstone Golem** (`redstone_golem`) | [polyjo](https://blockbenchworkshop.com/model/polyjo/redstone-golem-minecraft-dungeons) | świecące żyły redstone; ginąc, rozsypuje się na bloki | `rozsypka`, `bicie_w_piers`, `taniec` |
+| **Runestone Warden** (`runestone`) | [yair](https://blockbenchworkshop.com/model/yair/runestone-warden-golem) | świecące runy i rdzeń, kiwające się pnącza | `moc`, `straznik`, `taniec` |
+| **Hatsune Miku** (`miku`) | [tluaring](https://blockbenchworkshop.com/model/tluaring/hatsune-miku-retry-now) | falujące kucyki i wstążki, mruganie, trzy różne ataki | `taniec`, `spiew`, `por`, `machanie`, `serce`, `piruet` |
+| **Frostmaw Yeti** (`yeti`) | [yair](https://blockbenchworkshop.com/model/yair/frostmaw-yeti-alpha) | chodzi na kłykciach, ruchoma szczęka, kryształy lodu | `ryk`, `siad`, `taniec` |
+| **Święty Mikołaj** (`santa`) | [nyxaris](https://blockbenchworkshop.com/model/nyxaris/santa) | worek na plecach, trzęsący się brzuch, broda i czapka | `machanie`, `smiech`, `taniec`, `rzut_prezentem`, `prezent`, `drzemka`, `brawa`, `radosc`, `uklon`, `dreszcze` |
+
+Modele są na licencji [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Autorzy, źródła i lista zmian: [`LICENCJE-MODELI.md`](LICENCJE-MODELI.md).
+Hatsune Miku i Redstone Golem przedstawiają postacie firm Crypton Future Media i Mojang; licencja autora modelu nie obejmuje praw do samych postaci.
+
+Pliki `.bbmodel` przerabia na format pluginu [`tools/workshop_models.py`](tools/workshop_models.py) (biblioteka: [`tools/workshop.py`](tools/workshop.py), podgląd bez gry: [`tools/workshop_preview.py`](tools/workshop_preview.py)).
 
 Menu `/models` w grze i panel do wgrywania własnych plików:
 
@@ -153,9 +179,10 @@ Komenda główna: `/models` (aliasy: `/model`, `/modele`, `/mcmodels`, `/mm`).
 | `/models` | Otwiera menu wyboru wyglądu | `mcmodels.use` |
 | `/models list` | Lista dostępnych modeli i skórek | `mcmodels.use` |
 | `/models use <id>` | Zakłada model lub skórkę | `mcmodels.use` |
+| `/models emote [nazwa]` | Odtwarza emotkę założonego modelu, bez nazwy pokazuje listę | `mcmodels.use` |
 | `/models off` | Wraca do zwykłej postaci | `mcmodels.use` |
 | `/models upload` | Wysyła link do panelu wgrywania | `mcmodels.upload` |
-| `/models info` | Stan pluginu: liczba modeli, aktywne modele, aktualizacje encji na sekundę, serwer HTTP | — |
+| `/models info` | Stan pluginu: liczba modeli, aktywne modele, aktualizacje encji na sekundę, czas pracy na tick, odzyskane encje, serwer HTTP | — |
 | `/models reload` | Przeładowuje konfigurację i katalog | `mcmodels.reload` |
 | `/models import [scan]` | Raport importu / ponowne wczytanie folderu `import/` | `mcmodels.admin` |
 | `/models set <gracz> <id\|none>` | Ustawia wygląd innemu graczowi | `mcmodels.admin` |
@@ -190,6 +217,9 @@ Najważniejsze opcje `plugins/McModels/config.yml` (brakujące klucze dopisują 
 | `player-model.held-items` | `true` | Przedmioty w dłoniach modelu |
 | `player-model.armor` | `true` | Noszona zbroja rysowana na modelu |
 | `player-model.idle-sway` | `false` | Kołysanie rąk w spoczynku (bardziej „żywy” wygląd kosztem ok. 40 aktualizacji/s na stojący model) |
+| `player-model.loose-parts` | `true` | Ogony, włosy, peleryny i szaliki reagują na ruch |
+| `player-model.precise-hitboxes` | `true` | Ciosy i pociski trafiają w cały widoczny model; `false` = tylko w zwykłą postać |
+| `player-model.camera-distance` | `true` | Dalsza kamera F5 przy dużych modelach |
 | `menu.custom-gui` | `true` | Własne GUI menu z paczki zasobów (gracze bez paczki zawsze widzą klasyczne menu) |
 
 ## Własne modele z Blockbench
@@ -201,6 +231,7 @@ Modele można dodać na dwa sposoby:
 
 ### Przygotowanie modelu
 
+- Pliki z Blockbench 4.x i 5.x.
 - Format projektu: **Bedrock Entity**, **Modded Entity**, **Generic Model** lub **Java Block/Item**.
 - Tekstury **osadzone w pliku** (PNG), maks. 512×512 px, do 8 tekstur.
 - Postać patrzy w stronę **-Z**, stopy na wysokości **Y = 0**, ok. **32 px** wzrostu = wzrost gracza (1,8 bloku).
@@ -218,7 +249,9 @@ Modele można dodać na dwa sposoby:
 
 Pozostałe grupy podążają za rodzicem. Punkt obrotu (pivot) grupy to staw: bark, biodro, szyja.
 
-Grupa, której nazwa zawiera `glow` (albo `swiec`, np. `oczy_glow`, `swiecace_oczy`), świeci: rysuje się w pełnej jasności także w nocy i w jaskini. Tak działają oczy smoka i endermana, wizjer robota czy płomienie blaze'a.
+Grupa, której nazwa zawiera `glow` (albo `swiec`, np. `oczy_glow`, `swiecace_oczy`), świeci: rysuje się w pełnej jasności także w nocy i w jaskini. Tak działają oczy smoka i endermana, wizjer robota czy płomienie blaze'a. Świecą też kostki z teksturą ustawioną w Blockbench na `emissive`.
+
+Grupa z `ogon`/`tail`, `wlosy`/`hair`, `peleryna`/`cape`, `szalik`/`scarf`, `wstazka`/`ribbon` itp. w nazwie kołysze się sama przy ruchu. W pliku `model.json` siłę ustawia pole części `"sway"` (0 = wyłączone, 1 = zwykle, najwyżej 3).
 
 ### Animacje
 
@@ -228,22 +261,31 @@ Zakładka **Animate** w Blockbench: kanały `rotation`, `position`, `scale`, int
 |---|---|---|
 | `idle` | `spoczynek` | Gdy gracz stoi |
 | `walk` | `chod` | Podczas chodzenia (tempo zależy od prędkości) |
+| `run` | `bieg` | Podczas sprintu |
 | `sneak` | `kucanie` | Podczas kucania |
-| `attack` | `atak` | Po uderzeniu (jednorazowo) |
+| `sneak_walk` | `skradanie_chod` | Podczas chodzenia w kucki |
+| `attack` | `atak` | Po uderzeniu (jednorazowo); `attack_1`, `attack_2`… to warianty |
+| `jump` | `skok` | Przy skoku |
+| `hurt` | `obrazenia` | Po otrzymaniu obrażeń |
+| `death` | `smierc` | Po śmierci |
+| `fidget` | `gest` | Co kilkanaście sekund, gdy gracz stoi |
+| `emote_<nazwa>` | `emotka_<nazwa>` | Po komendzie `/models emote <nazwa>` |
 | `swim` | `plywanie` | Podczas pływania |
-| `fly` | `lot` | Podczas lotu na elytrze |
+| `fly` | `lot` | Podczas lotu na elytrze i w trybie kreatywnym |
 | `sit` | `siedzenie` | W pojeździe |
 | *dowolna z pętlą* | | Gra stale, np. ogon czy skrzydła |
+| *dowolna jednorazowa* | | Emotka o tej nazwie |
 
 Animacje nakładają się na animacje wbudowane. Jeśli animacja `walk`, `sneak`, `swim` itd. rusza głową, tułowiem, ręką lub nogą, wbudowany ruch tej części jest w tej sytuacji wyłączany.
 
 ## Wydajność
 
+- Wszystkie części modelu jadą na jednej niewidocznej encji, więc przejście gracza to jeden pakiet ruchu, a części nie rozjeżdżają się przy opóźnieniach.
 - Encje są aktualizowane **tylko przy zmianie**. Stojący model nie wysyła żadnych pakietów (przy `idle-sway: false`).
 - Drobne, powolne zmiany są zbierane i wysyłane co 4 ticki z płynną interpolacją po stronie klienta.
 - Inni gracze widzą model i dostają jego aktualizacje tylko w zasięgu `update-range`. Dalej widzą zwykłą postać.
 - Kopie części, których nikt nie widzi, nie dostają pakietów.
-- `/models info` pokazuje bieżącą liczbę aktualizacji encji na sekundę.
+- `/models info` pokazuje bieżącą liczbę aktualizacji encji na sekundę i średni czas pracy pluginu na tick.
 
 ## Budowanie
 
@@ -257,8 +299,9 @@ Gotowy plik: `build/libs/McModels.jar`.
 
 ## Ograniczenia
 
-- Na modelu nie widać ozdób zbroi (armor trims), elytry ani głów i dyni noszonych na głowie.
+- Model z własnymi skrzydłami (smok) lata na nich zamiast na elytrze.
+- W pierwszej osobie nie widać pustej ręki (gra nie rysuje jej niewidzialnej postaci); przedmioty w dłoni widać normalnie.
 - Gracz musi przyjąć paczkę zasobów, żeby widzieć modele 3D.
-- W widoku F5 właściciela przedmiot w dłoni rysuje jego własna gra; plugin dopasowuje do niego rękę modelu (patrz [Przedmiot w dłoni](#przedmiot-w-dłoni)).
+- W widoku F5 właściciela przedmiot w dłoni rysuje jego własna gra; plugin dopasowuje do niego rękę modelu (patrz [Przedmiot w dłoni](#przedmiot-w-dłoni)). Tak samo dynia lub głowa moba stoi wtedy na wysokości głowy zwykłej postaci.
 - Z shaderami (Iris, OptiFine) gra nie używa shadera z paczki pluginu, który chowa własny model gracza w widoku pierwszoosobowym. Model działa normalnie dla innych graczy i w F5, ale w pierwszej osobie kamera może zahaczać o wnętrze głowy modelu.
-- Plugin korzysta z części wewnętrznego kodu serwera (przez refleksję) do ukrywania własnego ciała gracza i wykrywania zamachu po stronie serwera. Jeśli przyszła wersja Paper to zmieni, plugin zapisze ostrzeżenie w logu i będzie działał dalej bez tych funkcji.
+- Plugin korzysta z części wewnętrznego kodu serwera (przez refleksję) do ukrywania zwykłego ciała gracza i wykrywania zamachu po stronie serwera. Jeśli przyszła wersja Paper to zmieni, plugin zapisze ostrzeżenie w logu i będzie działał dalej bez tych funkcji.

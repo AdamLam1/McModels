@@ -664,13 +664,21 @@ def build_catalog(models):
 
 
 def main():
+    # modele innych autorow (z polem "credit") robi workshop_models.py - zostaja bez zmian
+    foreign = []
     if os.path.isdir(OUT):
-        shutil.rmtree(OUT)
+        with open(os.path.join(OUT, "catalog.json"), encoding="utf-8") as f:
+            foreign = [m for m in json.load(f)["models"] if m.get("credit")]
+        keep = {m["id"] for m in foreign}
+        for name in os.listdir(os.path.join(OUT, "models")):
+            if name not in keep:
+                shutil.rmtree(os.path.join(OUT, "models", name))
+        shutil.rmtree(os.path.join(OUT, "skins"), ignore_errors=True)
     os.makedirs(OUT, exist_ok=True)
     skins_cat = make_skins()
     # modele 3D (tools/models3d.py)
     model_defs = models3d.build_all(OUT)
-    models_cat = build_catalog(model_defs)
+    models_cat = build_catalog(model_defs) + foreign
     with open(os.path.join(OUT, "catalog.json"), "w", encoding="utf-8") as f:
         json.dump({"skins": skins_cat, "models": models_cat}, f, ensure_ascii=False, indent=2)
     print(f"Wygenerowano {len(skins_cat)} skorek i {len(models_cat)} modeli do {OUT}")

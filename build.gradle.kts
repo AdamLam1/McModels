@@ -13,6 +13,8 @@ repositories {
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.4.build.71-alpha")
     compileOnly("com.google.code.gson:gson:2.11.0")
+    // tylko do podpiecia sie pod polaczenie gracza (BodyMask); biblioteke daje serwer
+    compileOnly("io.netty:netty-transport:4.2.19.Final")
 }
 
 java {
@@ -27,6 +29,8 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 tasks.processResources {
+    // licencje modeli innych autorow jada razem z pluginem
+    from("LICENCJE-MODELI.md")
     filesMatching("plugin.yml") {
         expand("version" to project.version)
     }

@@ -181,6 +181,78 @@
       "textures": [
         "models/balwan/tex_0.png"
       ]
+    },
+    {
+      "id": "morghul",
+      "name": "Morghul, Bestia Otchłani",
+      "description": "Kolos z obsydianu i kości: łapa-młot, szpony, kryształy na plecach i promień z rdzenia.",
+      "credit": "nyxaris (CC BY 4.0)",
+      "spec": "models/morghul/model.json",
+      "textures": [
+        "models/morghul/tex_0.png",
+        "models/morghul/tex_1.png",
+        "models/morghul/tex_2.png",
+        "models/morghul/tex_3.png",
+        "models/morghul/tex_4.png",
+        "models/morghul/tex_5.png",
+        "models/morghul/tex_6.png",
+        "models/morghul/tex_7.png"
+      ]
+    },
+    {
+      "id": "redstone_golem",
+      "name": "Redstone Golem",
+      "description": "Kamienny olbrzym z żyłami redstone. Ginąc, rozsypuje się na bloki.",
+      "credit": "polyjo (CC BY 4.0)",
+      "spec": "models/redstone_golem/model.json",
+      "textures": [
+        "models/redstone_golem/tex_0.png",
+        "models/redstone_golem/tex_1.png"
+      ]
+    },
+    {
+      "id": "runestone",
+      "name": "Runestone Warden",
+      "description": "Omszały strażnik ruin ze świecącymi runami i rdzeniem w piersi.",
+      "credit": "yair (CC BY 4.0)",
+      "spec": "models/runestone/model.json",
+      "textures": [
+        "models/runestone/tex_0.png",
+        "models/runestone/tex_1.png"
+      ]
+    },
+    {
+      "id": "miku",
+      "name": "Hatsune Miku",
+      "description": "Wokalistka z falującymi kucykami: tańczy, śpiewa i kręci porem.",
+      "credit": "tluaring (CC BY 4.0)",
+      "spec": "models/miku/model.json",
+      "textures": [
+        "models/miku/tex_0.png",
+        "models/miku/tex_1.png"
+      ]
+    },
+    {
+      "id": "yeti",
+      "name": "Frostmaw Yeti",
+      "description": "Lodowy olbrzym chodzący na kłykciach, z kryształami na grzbiecie.",
+      "credit": "yair (CC BY 4.0)",
+      "spec": "models/yeti/model.json",
+      "textures": [
+        "models/yeti/tex_0.png",
+        "models/yeti/tex_1.png"
+      ]
+    },
+    {
+      "id": "santa",
+      "name": "Święty Mikołaj",
+      "description": "Rusza brzuchem, gdy się śmieje, a z worka wyjmuje prezenty.",
+      "credit": "nyxaris (CC BY 4.0)",
+      "spec": "models/santa/model.json",
+      "textures": [
+        "models/santa/tex_0.png",
+        "models/santa/tex_1.png"
+      ]
     }
   ]
 }
