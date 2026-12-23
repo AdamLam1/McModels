@@ -518,7 +518,8 @@ public final class McModelsPlugin extends JavaPlugin implements Listener, Comman
                 send(sender, "<gray>McModels <white>" + getPluginMeta().getVersion() + "</white> • skórki: <white>" + catalog.allSkins().size()
                         + "</white> • modele 3D: <white>" + catalog.allModels().size()
                         + "</white> • aktywne modele: <white>" + displays.activeModels()
-                        + "</white> • aktualizacje encji: <white>" + displays.updatesPerSecond() + "/s</white> • HTTP: " + (web.isRunning() ? "<green>dziala (" + webBaseUrl() + ")</green>" : "<red>nie dziala</red>"));
+                        + "</white> • aktualizacje encji: <white>" + displays.updatesPerSecond() + "/s</white> • czas: <white>" + String.format(java.util.Locale.ROOT, "%.2f", displays.tickMillis()) + " ms/tick</white> • odzyskane: <white>" + displays.retracked()
+                        + "</white> • HTTP: " + (web.isRunning() ? "<green>dziala (" + webBaseUrl() + ")</green>" : "<red>nie dziala</red>"));
             }
             case "reset" -> {
                 if (!sender.hasPermission("mcmodels.admin")) {

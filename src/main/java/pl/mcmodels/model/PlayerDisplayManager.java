@@ -912,7 +912,7 @@ public final class PlayerDisplayManager {
             am.root = spawnRoot(world, loc);
             am.ownRoot = spawnRoot(world, loc);
             // cien pod stopami, jak u zwyklych postaci
-            am.root.setShadowRadius(0.5f);
+            am.root.setShadowRadius(clamp(am.rig.reach * HEIGHT_FACTOR * am.rig.spec.scale / 16f * 0.55f, 0.5f, 1f) * (float) settings.modelScale);
             am.root.setShadowStrength(1f);
             for (int ri = 0; ri < am.renderParts.size(); ri++) {
                 ResourcePackBuilder.RenderPart rp = am.renderParts.get(ri);
@@ -1254,6 +1254,23 @@ public final class PlayerDisplayManager {
     // ------------------------------------------------------------ petla animacji
 
     public void tick() {
+        long start = System.nanoTime();
+        try {
+            tickModels();
+        } finally {
+            tickNanos += (System.nanoTime() - start - tickNanos) / 100.0;
+        }
+    }
+
+    /** Srednia praca pluginu w jednym ticku (ns). */
+    private double tickNanos;
+
+    /** Ile milisekund ticku serwera zajmuja modele (srednia z ostatnich sekund, /models info). */
+    public double tickMillis() {
+        return tickNanos / 1e6;
+    }
+
+    private void tickModels() {
         ticks++;
         if (ticks % 20 == 0) {
             lastUpdateRate = updateCounter;
@@ -1274,6 +1291,7 @@ public final class PlayerDisplayManager {
             refreshVisibility();
             for (ActiveModel am : active.values()) {
                 remount(am);
+                if (ticks % 20 == 0) checkTracked(am);
                 Player p = Bukkit.getPlayer(am.owner);
                 if (p != null) {
                     syncCamera(p, am);
@@ -1297,6 +1315,12 @@ public final class PlayerDisplayManager {
                     removeActive(am.owner);
                     applyPlayer(p);
                 }
+                continue;
+            }
+            // po dalekiej teleportacji encje trafiaja do niewczytanych chunkow i serwer gubi ich widzow - tworzymy je od nowa
+            if (am.lastPos != null && am.lastPos.getWorld() == p.getWorld() && am.lastPos.distanceSquared(p.getLocation()) > FAR_JUMP * FAR_JUMP) {
+                removeActive(am.owner);
+                applyPlayer(p);
                 continue;
             }
             pollServerSwing(p, am);
@@ -2271,6 +2295,36 @@ public final class PlayerDisplayManager {
 
     // ------------------------------------------------------------ chod, bezwladnosc, zranienie, kamera
 
+    /** Skok (w blokach) miedzy tickami, po ktorym encje modelu powstaja na nowo. */
+    private static final double FAR_JUMP = 40;
+
+    /**
+     * Kontrola widocznosci: gdy serwer uwaza, ze widz ma dana encje pokazana, a mimo to jej nie wysyla, pokazujemy ja jeszcze raz.
+     * Sprawdzane sa tylko widoczne encje modelu, ktorego encje prowadzaca widz juz dostal.
+     */
+    private void checkTracked(ActiveModel am) {
+        for (boolean own : new boolean[]{false, true}) {
+            ItemDisplay root = own ? am.ownRoot : am.root;
+            if (root == null || !root.isValid()) continue;
+            Set<Player> to = root.getTrackedBy();
+            if (to.isEmpty()) continue;
+            for (Entity e : root.getPassengers()) {
+                Set<Player> has = e.getTrackedBy();
+                if (has.size() >= to.size()) continue;
+                for (Player v : to) {
+                    Map<Integer, Entity> shown = shownByViewer.get(v.getUniqueId());
+                    if (has.contains(v) || shown == null || !shown.containsKey(e.getEntityId())) continue;
+                    v.hideEntity(plugin, e);
+                    v.showEntity(plugin, e);
+                    retracked++;
+                }
+            }
+        }
+    }
+
+    /** Ile razy trzeba bylo ponownie pokazac zgubiona encje (diagnostyka). */
+    private long retracked;
+
     private static float playerScale(Player p) {
         org.bukkit.attribute.AttributeInstance a = p.getAttribute(org.bukkit.attribute.Attribute.SCALE);
         return a == null ? 1f : clamp((float) a.getValue(), 0.1f, 8f);
@@ -2335,7 +2389,7 @@ public final class PlayerDisplayManager {
     }
 
     private void updateFlash(ActiveModel am) {
-        boolean red = am.flash > 0 || am.deathTicks > 0;
+        boolean red = am.flash > 0 || am.deathTicks > 0 && am.rig.of(ModelAnimation.Kind.DEATH).isEmpty();
         if (am.flash > 0) am.flash--;
         if (red == am.flashed) return;
         am.flashed = red;
@@ -2607,6 +2661,11 @@ public final class PlayerDisplayManager {
     /** Liczba aktualizacji encji modeli w ostatniej sekundzie (diagnostyka wydajnosci, /models info). */
     public long updatesPerSecond() {
         return lastUpdateRate;
+    }
+
+    /** Ile razy trzeba bylo ponownie pokazac encje zgubiona przez serwer (/models info). */
+    public long retracked() {
+        return retracked;
     }
 
     /** Liczba aktywnych modeli graczy. */
