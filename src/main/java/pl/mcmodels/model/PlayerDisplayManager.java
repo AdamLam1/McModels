@@ -552,6 +552,8 @@ public final class PlayerDisplayManager {
         float sneak;
         float swim;
         float fly;
+        /** Poza w powietrzu i pochylenie w biegu dla modeli bez wlasnych animacji skoku i biegu (0..1). */
+        float air, lean;
         int glideTicks;
         int age;
         // zamach reki
@@ -1520,6 +1522,20 @@ public final class PlayerDisplayManager {
             if (!noSit[LEG_L]) vr[LEG_L] = new float[]{-1.4137167f, -PI / 10f, -0.07853982f};
         }
 
+        // modele bez wlasnych animacji: w skoku podkurczaja nogi i rozkladaja rece, w sprincie pochylaja sie do przodu
+        boolean calm = riding || sleeping || gliding || riptide || player.isDead() || player.isFlying() || player.isClimbing() || am.swim > 0f || player.isInWater();
+        boolean jumps = rig.of(ModelAnimation.Kind.JUMP).isEmpty();
+        am.air = approach(am.air, jumps && !calm && !player.isOnGround() ? 1f : 0f, player.isOnGround() ? 0.34f : 0.2f);
+        am.lean = approach(am.lean, rig.of(ModelAnimation.Kind.RUN).isEmpty() && !calm && player.isSprinting() && !crouch ? 1f : 0f, 0.15f);
+        if (am.air > 0f) {
+            float a = am.air * am.air * (3f - 2f * am.air), fall = clamp((float) -dy * 1.2f, 0f, 1f) * a;
+            for (int r : new int[]{ARM_R, ARM_L, LEG_R, LEG_L}) vr[r][0] *= 1f - 0.6f * a;
+            vr[LEG_R][0] -= 0.45f * a;
+            vr[LEG_L][0] += 0.3f * a;
+            if (!holdsRight) vr[ARM_R][2] += 0.3f * a + 0.7f * fall;
+            if (!holdsLeft) vr[ARM_L][2] -= 0.3f * a + 0.7f * fall;
+        }
+
         // katy rak zwyklej postaci (bez zmian z animacji modelu): przy jej dloni klient wlasciciela rysuje przedmiot
         float[][] cv = new float[6][3];
         cv[ARM_R][0] = (float) Math.cos(wp + PI) * ws + (riding ? -PI / 5f : 0f);
@@ -1568,6 +1584,7 @@ public final class PlayerDisplayManager {
         // kucanie (ramiona i glowa sa przyczepione do tulowia, wiec dziedzicza jego pochylenie)
         float sn = am.sneak;
         boolean hasBody = rig.body >= 0;
+        vr[BODY][0] += 0.17f * am.lean;
         if (sn > 0f) {
             if (!noSneak[BODY]) {
                 vr[BODY][0] += 0.5f * sn;
