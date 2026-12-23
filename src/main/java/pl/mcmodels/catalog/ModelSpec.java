@@ -44,7 +44,10 @@ public final class ModelSpec {
         LEG_RIGHT(2, 0, 16, 4, 12, 4, 0, 9, false),
         LEG_LEFT(2, 0, 16, 4, 12, 4, 0, 9, true),
         BOOT_RIGHT(3, 0, 16, 4, 12, 4, 6, 12, false),
-        BOOT_LEFT(3, 0, 16, 4, 12, 4, 6, 12, true);
+        BOOT_LEFT(3, 0, 16, 4, 12, 4, 6, 12, true),
+        /** Skrzydla elytry; granice podaje sie dla skrzydla bez obrotu, zawieszonego za ramieniem. */
+        WING_LEFT(1, 22, 0, 10, 20, 2, 0, 20, false),
+        WING_RIGHT(1, 22, 0, 10, 20, 2, 0, 20, true);
 
         /** 0 = helm, 1 = napiersnik, 2 = spodnie, 3 = buty. */
         public final int slot;
@@ -65,6 +68,10 @@ public final class ModelSpec {
 
         public String key() {
             return name().toLowerCase(Locale.ROOT);
+        }
+
+        public boolean wing() {
+            return this == WING_LEFT || this == WING_RIGHT;
         }
 
         /** Spodnie maja w grze osobna teksture. */

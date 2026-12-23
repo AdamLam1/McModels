@@ -19,6 +19,8 @@ public final class ArmorPack {
     /** Materialy = nazwy wygladu zbroi w grze (equippable asset_id). */
     public static final List<String> MATERIALS = List.of(
             "leather", "chainmail", "iron", "gold", "copper", "diamond", "netherite", "turtle_scute");
+    /** Elytra: osobna tekstura i dwa skrzydla zamiast napiersnika. */
+    public static final String ELYTRA = "elytra";
     /** Wyglad zbroi bez zadnej warstwy: nic nie rysuje na postaci. */
     public static final Key HIDDEN_ASSET = Key.key("mcmodels", "hidden");
     public static final int DEFAULT_LEATHER = 0xA06540;
@@ -33,6 +35,7 @@ public final class ArmorPack {
     }
 
     public static boolean available(String material, ArmorPiece piece) {
+        if (material.equals(ELYTRA) || piece.wing()) return material.equals(ELYTRA) && piece.wing();
         return MATERIALS.contains(material) && (!material.equals("turtle_scute") || piece == ArmorPiece.HELMET);
     }
 
@@ -44,9 +47,11 @@ public final class ArmorPack {
     static Map<String, String> files() {
         Map<String, String> out = new TreeMap<>();
         JsonArray sources = new JsonArray();
-        for (String material : MATERIALS) {
+        List<String> all = new java.util.ArrayList<>(MATERIALS);
+        all.add(ELYTRA);
+        for (String material : all) {
             for (boolean legs : new boolean[]{false, true}) {
-                if (legs && material.equals("turtle_scute")) continue;
+                if (legs && (material.equals("turtle_scute") || material.equals(ELYTRA))) continue;
                 sources.add(atlasSource(texture(material, legs)));
                 if (material.equals("leather")) sources.add(atlasSource(texture("leather_overlay", legs)));
             }
@@ -70,6 +75,7 @@ public final class ArmorPack {
     }
 
     private static String texture(String name, boolean legs) {
+        if (name.equals(ELYTRA)) return "minecraft:entity/equipment/wings/elytra";
         return "minecraft:entity/equipment/" + (legs ? "humanoid_leggings/" : "humanoid/") + name;
     }
 
@@ -195,7 +201,9 @@ public final class ArmorPack {
                 case "south" -> name = "north";
                 case "east" -> name = "west";
                 case "west" -> name = "east";
-                default -> f.addProperty("rotation", 180);
+                // gora i dol: w ukladzie tekstur gry przod postaci lezy przy wiekszym v
+                case "down" -> f.add("uv", ModelSpec.floats(new float[]{t[0] / 4f, t[3] / 2f, t[2] / 4f, t[1] / 2f}));
+                default -> { }
             }
             faces.add(name, f);
         }

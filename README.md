@@ -36,8 +36,12 @@ Model chodzi, macha ręką, trzyma przedmioty, kuca, pływa i śpi jak zwykły g
 - 🧍 **Modele 3D zamiast postaci gracza** — każda część modelu to osobna encja `ItemDisplay`, sterowana przez serwer.
 - 🎨 **Skórki 2D 64×64** wyświetlane jako model 3D (klasyczna i slim budowa ciała).
 - 🗡️ **Przedmiot w dłoni** (główna i druga ręka) porusza się razem z ręką i zmienia się od razu po zmianie slotu, podniesieniu, wyrzuceniu czy zamianie rąk (F).
-- 🛡️ **Zbroja na modelu** — noszona zbroja (skóra z kolorem farby, kolczuga, miedź, żelazo, złoto, diament, netheryt, skorupa żółwia) dopasowuje się do kształtu każdego modelu, także wgranego, razem z blaskiem zaklęć.
+- 🛡️ **Zbroja na modelu** — noszona zbroja (skóra z kolorem farby, kolczuga, miedź, żelazo, złoto, diament, netheryt, skorupa żółwia) dopasowuje się do kształtu każdego modelu, także wgranego, razem z blaskiem zaklęć. Elytra składa się i rozkłada jak w grze, a dynia czy głowa moba siedzi na głowie modelu.
 - 👊 **Zamach ręki** przy uderzeniu, kopaniu, stawianiu bloku i użyciu przedmiotu.
+- 🎯 **Trafienia w to, co widać**: ciosy i pociski trafiają także w części modelu wystające poza zwykłą postać. Zwykła postać jest nadal na miejscu, więc działa też popychanie i normalne obrażenia.
+- 🏃 **Kroki dopasowane do prędkości**: długość i tempo kroku wynikają z prawdziwego ruchu, a przy cofaniu model idzie tyłem.
+- 🌬️ **Ogony, włosy, peleryny i szaliki** zostają w tyle przy biegu, obrocie i spadaniu.
+- 💥 **Obrażenia i śmierć**: model błyska na czerwono i przewraca się jak postać w grze albo odgrywa własną animację.
 - 🧘 **Pozy jak u gracza**: kucanie, pływanie, lot na elytrze, siedzenie w pojeździe, sen w łóżku, łuk, kusza, jedzenie i picie, tarcza, trójząb, luneta, róg.
 - 🏷️ **Nick nad głową** z kolorem i prefiksem drużyny, przygaszony przy kucaniu, z obsługą ukrytych nicków i niewidzialności.
 - 🐲 **19 szczegółowych modeli 3D**: 13 własnych (do 100 kostek każdy, cieniowane tekstury pixel-art) i 6 od autorów z Blockbench Workshop, w tym 7 mobów (creeper, zombie, szkielet, enderman, żelazny golem, blaze, bałwan), z animacjami i ruchomymi detalami: peleryny, ogony, szczęki, skrzydła.
@@ -178,7 +182,7 @@ Komenda główna: `/models` (aliasy: `/model`, `/modele`, `/mcmodels`, `/mm`).
 | `/models emote [nazwa]` | Odtwarza emotkę założonego modelu, bez nazwy pokazuje listę | `mcmodels.use` |
 | `/models off` | Wraca do zwykłej postaci | `mcmodels.use` |
 | `/models upload` | Wysyła link do panelu wgrywania | `mcmodels.upload` |
-| `/models info` | Stan pluginu: liczba modeli, aktywne modele, aktualizacje encji na sekundę, serwer HTTP | — |
+| `/models info` | Stan pluginu: liczba modeli, aktywne modele, aktualizacje encji na sekundę, czas pracy na tick, odzyskane encje, serwer HTTP | — |
 | `/models reload` | Przeładowuje konfigurację i katalog | `mcmodels.reload` |
 | `/models import [scan]` | Raport importu / ponowne wczytanie folderu `import/` | `mcmodels.admin` |
 | `/models set <gracz> <id\|none>` | Ustawia wygląd innemu graczowi | `mcmodels.admin` |
@@ -213,6 +217,9 @@ Najważniejsze opcje `plugins/McModels/config.yml` (brakujące klucze dopisują 
 | `player-model.held-items` | `true` | Przedmioty w dłoniach modelu |
 | `player-model.armor` | `true` | Noszona zbroja rysowana na modelu |
 | `player-model.idle-sway` | `false` | Kołysanie rąk w spoczynku (bardziej „żywy” wygląd kosztem ok. 40 aktualizacji/s na stojący model) |
+| `player-model.loose-parts` | `true` | Ogony, włosy, peleryny i szaliki reagują na ruch |
+| `player-model.precise-hitboxes` | `true` | Ciosy i pociski trafiają w cały widoczny model; `false` = tylko w zwykłą postać |
+| `player-model.camera-distance` | `true` | Dalsza kamera F5 przy dużych modelach |
 | `menu.custom-gui` | `true` | Własne GUI menu z paczki zasobów (gracze bez paczki zawsze widzą klasyczne menu) |
 
 ## Własne modele z Blockbench
@@ -244,6 +251,8 @@ Pozostałe grupy podążają za rodzicem. Punkt obrotu (pivot) grupy to staw: ba
 
 Grupa, której nazwa zawiera `glow` (albo `swiec`, np. `oczy_glow`, `swiecace_oczy`), świeci: rysuje się w pełnej jasności także w nocy i w jaskini. Tak działają oczy smoka i endermana, wizjer robota czy płomienie blaze'a. Świecą też kostki z teksturą ustawioną w Blockbench na `emissive`.
 
+Grupa z `ogon`/`tail`, `wlosy`/`hair`, `peleryna`/`cape`, `szalik`/`scarf`, `wstazka`/`ribbon` itp. w nazwie kołysze się sama przy ruchu. W pliku `model.json` siłę ustawia pole części `"sway"` (0 = wyłączone, 1 = zwykle, najwyżej 3).
+
 ### Animacje
 
 Zakładka **Animate** w Blockbench: kanały `rotation`, `position`, `scale`, interpolacja `linear`, `catmullrom`, `step`, wartości liczbowe albo wyrażenia Molang (np. `math.sin(query.anim_time * 180) * 30`). Liczy się część nazwy po ostatniej kropce, np. `animation.smok.walk` → `walk`.
@@ -271,11 +280,12 @@ Animacje nakładają się na animacje wbudowane. Jeśli animacja `walk`, `sneak`
 
 ## Wydajność
 
+- Wszystkie części modelu jadą na jednej niewidocznej encji, więc przejście gracza to jeden pakiet ruchu, a części nie rozjeżdżają się przy opóźnieniach.
 - Encje są aktualizowane **tylko przy zmianie**. Stojący model nie wysyła żadnych pakietów (przy `idle-sway: false`).
 - Drobne, powolne zmiany są zbierane i wysyłane co 4 ticki z płynną interpolacją po stronie klienta.
 - Inni gracze widzą model i dostają jego aktualizacje tylko w zasięgu `update-range`. Dalej widzą zwykłą postać.
 - Kopie części, których nikt nie widzi, nie dostają pakietów.
-- `/models info` pokazuje bieżącą liczbę aktualizacji encji na sekundę.
+- `/models info` pokazuje bieżącą liczbę aktualizacji encji na sekundę i średni czas pracy pluginu na tick.
 
 ## Budowanie
 
@@ -289,8 +299,9 @@ Gotowy plik: `build/libs/McModels.jar`.
 
 ## Ograniczenia
 
-- Na modelu nie widać ozdób zbroi (armor trims), elytry ani głów i dyni noszonych na głowie.
+- Na modelu nie widać ozdób zbroi (armor trims). Model z własnymi skrzydłami (smok) lata na nich zamiast na elytrze.
+- W pierwszej osobie nie widać pustej ręki (gra nie rysuje jej niewidzialnej postaci); przedmioty w dłoni widać normalnie.
 - Gracz musi przyjąć paczkę zasobów, żeby widzieć modele 3D.
 - W widoku F5 właściciela przedmiot w dłoni rysuje jego własna gra; plugin dopasowuje do niego rękę modelu (patrz [Przedmiot w dłoni](#przedmiot-w-dłoni)).
 - Z shaderami (Iris, OptiFine) gra nie używa shadera z paczki pluginu, który chowa własny model gracza w widoku pierwszoosobowym. Model działa normalnie dla innych graczy i w F5, ale w pierwszej osobie kamera może zahaczać o wnętrze głowy modelu.
-- Plugin korzysta z części wewnętrznego kodu serwera (przez refleksję) do ukrywania własnego ciała gracza i wykrywania zamachu po stronie serwera. Jeśli przyszła wersja Paper to zmieni, plugin zapisze ostrzeżenie w logu i będzie działał dalej bez tych funkcji.
+- Plugin korzysta z części wewnętrznego kodu serwera (przez refleksję) do ukrywania zwykłego ciała gracza i wykrywania zamachu po stronie serwera. Jeśli przyszła wersja Paper to zmieni, plugin zapisze ostrzeżenie w logu i będzie działał dalej bez tych funkcji.

@@ -28,19 +28,31 @@ final class ArmorItems {
         return p.getInventory().getItem(SLOTS[slot]);
     }
 
-    /** Wyglad zbroi rysowanej na modelu albo null (pusty slot, elytra, glowa, nieznana zbroja z innej paczki). */
+    /** Wyglad zbroi rysowanej na modelu albo null (pusty slot, glowa, nieznana zbroja z innej paczki). */
     static Look look(ItemStack stack, int slot) {
         if (stack == null || stack.getType().isAir()) return null;
         Equippable eq = stack.getData(DataComponentTypes.EQUIPPABLE);
         if (eq == null || eq.slot() != SLOTS[slot] || eq.assetId() == null) return null;
         Key asset = eq.assetId();
-        if (!asset.namespace().equals(Key.MINECRAFT_NAMESPACE) || !ArmorPack.MATERIALS.contains(asset.value())) return null;
+        if (!asset.namespace().equals(Key.MINECRAFT_NAMESPACE)) return null;
+        if (!ArmorPack.MATERIALS.contains(asset.value()) && !(slot == 1 && asset.value().equals(ArmorPack.ELYTRA))) return null;
         int color = 0;
         if (asset.value().equals("leather")) {
             DyedItemColor dye = stack.getData(DataComponentTypes.DYED_COLOR);
             color = dye == null ? ArmorPack.DEFAULT_LEATHER : dye.color().asRGB();
         }
         return new Look(asset.value(), color, stack.getItemMeta() != null && glint(stack));
+    }
+
+    /** Przedmiot, ktory gra kladzie na glowie zamiast rysowac jako helm. */
+    static boolean isHat(ItemStack stack) {
+        if (stack == null || stack.getType().isAir()) return false;
+        Equippable eq = stack.getData(DataComponentTypes.EQUIPPABLE);
+        return eq == null || eq.slot() != EquipmentSlot.HEAD || eq.assetId() == null;
+    }
+
+    static boolean isSkull(ItemStack stack) {
+        return stack != null && (stack.getType().name().endsWith("_HEAD") || stack.getType().name().endsWith("_SKULL"));
     }
 
     private static boolean glint(ItemStack stack) {

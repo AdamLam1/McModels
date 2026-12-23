@@ -176,6 +176,10 @@ public final class PlayerDisplayManager {
         /** O ile (radiany) uniesc reke trzymajaca przedmiot, zeby przy dlugich rekach nie wlokl sie po ziemi. */
         final float liftR, liftL;
         final List<ArmorFit.Fitted> armor;
+        /** Granice helmu na glowie (px) albo null. */
+        final float[] headBox;
+        /** Czesci chowane, gdy gracz ma elytre. */
+        final boolean[] cape;
         final List<AnimEntry> anims = new ArrayList<>();
         final java.util.EnumMap<ModelAnimation.Kind, List<AnimEntry>> byKind = new java.util.EnumMap<>(ModelAnimation.Kind.class);
         /** Nogi, ich potomkowie i przodkowie: w marszu atak ich nie rusza, zeby postac nie slizgala sie po ziemi. */
@@ -264,7 +268,19 @@ public final class PlayerDisplayManager {
             gripL = armL < 0 ? null : (itemL >= 0 ? pivot[itemL] : handL);
             liftR = holdLift(armR, gripR);
             liftL = holdLift(armL, gripL);
+            cape = new boolean[n];
+            for (int i : order) {
+                String name = spec.parts.get(i).name.toLowerCase(java.util.Locale.ROOT);
+                cape[i] = name.contains("cape") || name.contains("peleryna") || parent[i] >= 0 && cape[parent[i]];
+            }
             armor = ArmorFit.fit(spec, head, body, armR, armL, find(LEG_R, false), find(LEG_L, false));
+            float[] hb = null;
+            for (ArmorFit.Fitted f : armor) {
+                if (f.piece() != ModelSpec.ArmorPiece.HELMET || f.part() != head) continue;
+                hb = new float[]{f.from()[0], f.from()[1], f.from()[2], f.to()[0], f.to()[1], f.to()[2]};
+                break;
+            }
+            headBox = hb;
             lower = new boolean[n];
             leg = new boolean[n];
             for (int i = 0; i < n; i++) {
@@ -509,6 +525,10 @@ public final class PlayerDisplayManager {
         ItemDisplay root, ownRoot;
         ItemDisplay rightItem;
         ItemDisplay leftItem;
+        /** Dynia, glowa moba albo inny przedmiot noszony na glowie (tylko dla innych; wlascicielowi rysuje go gra). */
+        ItemDisplay hat;
+        ItemStack lastHat;
+        final Matrix4f lastHatMat = new Matrix4f().zero();
         TextDisplay nametag;
         /** Ile jeszcze tickow ponawiac posadzenie kopii wlasciciela na jego postaci. */
         int mountSoon;
@@ -524,6 +544,8 @@ public final class PlayerDisplayManager {
         int flash;
         boolean flashed;
         boolean glowing;
+        /** Rozlozenie elytry (radiany, jak ElytraAnimationState w grze). */
+        float wingX = 15f * DEG, wingY, wingZ = -15f * DEG;
         org.bukkit.Color glowColor;
         /** Ticki od smierci. */
         int deathTicks;
@@ -605,6 +627,7 @@ public final class PlayerDisplayManager {
             }
             if (rightItem != null) out.add(rightItem);
             if (leftItem != null) out.add(leftItem);
+            if (hat != null) out.add(hat);
             if (nametag != null) out.add(nametag);
             return out;
         }
@@ -642,6 +665,8 @@ public final class PlayerDisplayManager {
         final Vector3f center;
         /** Rozmiar elementu wzgledem szescianu 16 px z paczki. */
         final Vector3f size;
+        /** Zawias skrzydla elytry i srodek skrzydla bez obrotu; null = zwykla zbroja. */
+        final Vector3f hinge, rest;
         /** Obrot elementu wzgledem czesci. */
         final Quaternionf tilt = new Quaternionf();
         final Matrix4f lastMat = new Matrix4f().zero();
@@ -656,6 +681,22 @@ public final class PlayerDisplayManager {
             size = new Vector3f(b[0] - a[0], b[1] - a[1], b[2] - a[2]).div(16f);
             float[] r = fit.rotation();
             if (r != null) tilt.rotationZYX(r[2] * DEG, r[1] * DEG, r[0] * DEG);
+            if (fit.piece().wing()) {
+                boolean left = fit.piece() == ModelSpec.ArmorPiece.WING_LEFT;
+                hinge = new Vector3f(left ? a[0] + (b[0] - a[0]) / 12f : b[0] - (b[0] - a[0]) / 12f, b[1] - (b[1] - a[1]) / 22f, a[2] + (b[2] - a[2]) / 4f);
+                rest = new Vector3f(center);
+            } else {
+                hinge = rest = null;
+            }
+        }
+
+        /** Obraca skrzydlo elytry wokol zawiasu przy barku (katy gry dla lewego skrzydla, w radianach). */
+        void spread(float x, float y, float z) {
+            if (hinge == null) return;
+            float side = fit.piece() == ModelSpec.ArmorPiece.WING_LEFT ? 1f : -1f;
+            // gra liczy os Y w dol, a model w gore: znaki obrotow X i Y sa odwrotne
+            tilt.rotationZYX(side * z, -side * y, -x);
+            tilt.transform(center.set(rest).sub(hinge)).add(hinge);
         }
     }
 
@@ -826,6 +867,7 @@ public final class PlayerDisplayManager {
                 // wlasny przedmiot w dloni i nick rysuje dla wlasciciela klient Minecrafta
                 setShown(viewer, ownAm.rightItem, false);
                 setShown(viewer, ownAm.leftItem, false);
+                if (ownAm.hat != null) setShown(viewer, ownAm.hat, false);
                 setShown(viewer, ownAm.nametag, false);
             }
             for (Player target : online) {
@@ -860,6 +902,7 @@ public final class PlayerDisplayManager {
                 }
                 setShown(viewer, am.rightItem, itemsVisible);
                 setShown(viewer, am.leftItem, itemsVisible);
+                if (am.hat != null) setShown(viewer, am.hat, armorVisible);
                 setShown(viewer, am.nametag, nameVisible);
                 if (any || nameVisible) am.viewers++;
             }
@@ -1389,6 +1432,7 @@ public final class PlayerDisplayManager {
         am.lastPos = base;
         double dist = Math.sqrt(dx * dx + dz * dz);
         boolean teleported = dist > 4.0;
+        updateElytra(am, gliding, crouch, dx, dy, dz);
         if (teleported) {
             am.walkPos = 0;
             am.walkSpeed = 0;
@@ -1755,6 +1799,8 @@ public final class PlayerDisplayManager {
             float[] pv = rig.pivot[i];
             g[i].transformPosition(tmpV.set(pv[0] - ps.shift.x, pv[1] - ps.shift.y, pv[2] - ps.shift.z));
             Matrix4f mat = new Matrix4f().set3x3(g[i]).scale(scalePx);
+            // jak w grze: elytra zastepuje peleryne
+            if (rig.cape[i] && wearsElytra(am)) mat.scale(0.001f);
             // kazda kopia tylko wtedy, gdy ktos ja widzi; niewidoczna dogoni stan, gdy pojawi sie widz
             sync(ps.display, ps.lastMat, new Vector3f(tmpV).mul(k), mat, others, force || scaleChanged, slowTick);
             OwnArm oa = rig.armSide[i] == 1 ? ownR : rig.armSide[i] == 2 ? ownL : null;
@@ -1768,6 +1814,7 @@ public final class PlayerDisplayManager {
 
         for (ArmorState as : am.armor) {
             int i = as.fit.part();
+            as.spread(am.wingX, am.wingY, am.wingZ);
             Vector3f c = g[i].transformPosition(tmpV.set(as.center));
             Vector3f s = g[i].getScale(new Vector3f()).mul(as.size).mul(scalePx);
             Quaternionf q = g[i].getUnnormalizedRotation(new Quaternionf()).mul(as.tilt);
@@ -1780,6 +1827,17 @@ public final class PlayerDisplayManager {
                 s = oa.scale(g[i]).mul(as.size).mul(scalePx);
             }
             sync(as.own, as.lastOwnMat, at.mul(k).sub(0f, height, 0f), q, s, own, ownForce, slowTick);
+        }
+
+        if (am.hat != null && others > 0) {
+            // proporcje jak w grze: blok ma 10 px przy glowie 8 px, a glowa moba (8 px na dole bloku) jest powiekszona 1,1875 razy
+            float[] b = rig.headBox;
+            Matrix4f hg = g[rig.head];
+            boolean skull = ArmorItems.isSkull(am.lastHat);
+            Vector3f s = new Vector3f(b[3] - b[0], b[4] - b[1], b[5] - b[2]).div(9.9f).mul(skull ? 1.1875f : 0.625f);
+            Vector3f c = hg.transformPosition(tmpV.set((b[0] + b[3]) / 2f, (b[1] + b[4]) / 2f + (skull ? 4f * s.y : 0f), (b[2] + b[5]) / 2f));
+            sync(am.hat, am.lastHatMat, new Vector3f(c).mul(k), hg.getUnnormalizedRotation(new Quaternionf()).rotateY(skull ? 0f : PI),
+                    s.mul(hg.getScale(new Vector3f())).mul(scalePx), others, force || scaleChanged, slowTick);
         }
 
         // --- oswietlenie jak w grze: cala postac swieci swiatlem z miejsca gracza, a nie z pozycji kazdej czesci
@@ -1849,6 +1907,7 @@ public final class PlayerDisplayManager {
         }
         if (am.rightItem != null && am.rightItem.isValid()) am.rightItem.setBrightness(br);
         if (am.leftItem != null && am.leftItem.isValid()) am.leftItem.setBrightness(br);
+        if (am.hat != null && am.hat.isValid()) am.hat.setBrightness(br);
     }
 
     /** Role, ktorych kodowy ruch zastepuja wlasnie grajace animacje podanych rodzajow. */
@@ -2291,6 +2350,7 @@ public final class PlayerDisplayManager {
         }
         ride(am.rightItem, am.root);
         ride(am.leftItem, am.root);
+        ride(am.hat, am.root);
     }
 
     private static void ride(Entity e, Entity root) {
@@ -2581,14 +2641,14 @@ public final class PlayerDisplayManager {
 
     /** Tworzy, zmienia i usuwa elementy zbroi zgodnie z tym, co gracz ma na sobie. */
     private void updateArmor(Player player, ActiveModel am) {
-        boolean changed = false;
+        boolean changed = updateHat(player, am);
         for (int slot = 0; slot < 4; slot++) {
             ArmorItems.Look look = settings.armor ? ArmorItems.look(ArmorItems.worn(player, slot), slot) : null;
             ArmorItems.Look before = am.looks[slot];
             if (java.util.Objects.equals(look, before)) continue;
             am.looks[slot] = look;
             final int s = slot;
-            if (look != null && before != null && look.material().equals("turtle_scute") == before.material().equals("turtle_scute")) {
+            if (look != null && before != null && sameShape(look.material(), before.material())) {
                 // ten sam zestaw elementow, inny material
                 for (ArmorState as : am.armor) {
                     if (as.fit.piece().slot != s) continue;
@@ -2620,6 +2680,58 @@ public final class PlayerDisplayManager {
             am.lastLight = -1; // nowe encje potrzebuja oswietlenia
             armorDirty = true;
         }
+    }
+
+    /** Przedmiot na glowie, ktory nie jest helmem (dynia, glowa moba, blok). */
+    private boolean updateHat(Player player, ActiveModel am) {
+        ItemStack hat = settings.armor && am.rig.headBox != null && ArmorItems.isHat(ArmorItems.worn(player, 0)) ? ArmorItems.worn(player, 0) : null;
+        if (hat == null) {
+            if (am.hat == null) return false;
+            dropDisplay(am.hat);
+            am.hat = null;
+            am.lastHat = null;
+            return true;
+        }
+        boolean fresh = am.hat == null || !am.hat.isValid();
+        if (fresh) {
+            am.hat = spawnDisplay(player.getWorld(), player.getLocation(), null);
+            am.hat.setItemDisplayTransform(ItemDisplayTransform.HEAD);
+            am.root.addPassenger(am.hat);
+            am.lastHat = null;
+            am.lastHatMat.zero();
+        }
+        am.lastHat = updateHeldItem(am.hat, hat, am.lastHat);
+        return fresh;
+    }
+
+    /** Czy oba materialy maja te same elementy (zolw to sam helm, elytra to skrzydla). */
+    private static boolean sameShape(String a, String b) {
+        for (String odd : new String[]{"turtle_scute", pl.mcmodels.pack.ArmorPack.ELYTRA}) if (a.equals(odd) != b.equals(odd)) return false;
+        return true;
+    }
+
+    private static boolean wearsElytra(ActiveModel am) {
+        return am.looks[1] != null && am.looks[1].material().equals(pl.mcmodels.pack.ArmorPack.ELYTRA);
+    }
+
+    /** Elytra jak w grze: zlozona na plecach, uchylona przy kucaniu, w locie rozlozona tym szerzej, im plasciej leci gracz. */
+    private static void updateElytra(ActiveModel am, boolean gliding, boolean crouch, double dx, double dy, double dz) {
+        float x = 15f * DEG, y = 0f, z = -15f * DEG;
+        if (gliding) {
+            float open = 1f;
+            double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dy < 0 && len > 1e-4) open = 1f - (float) Math.pow(-dy / len, 1.5);
+            x = lerp(open, 15f, 20f) * DEG;
+            z = lerp(open, -15f, -90f) * DEG;
+        } else if (crouch) {
+            // w grze 40 stopni, ale tu skrzydla pochylaja sie juz razem z tulowiem (28,6)
+            x = 11.4f * DEG;
+            y = 5f * DEG;
+            z = -45f * DEG;
+        }
+        am.wingX += (x - am.wingX) * 0.3f;
+        am.wingY += (y - am.wingY) * 0.3f;
+        am.wingZ += (z - am.wingZ) * 0.3f;
     }
 
     /** Pojawily sie lub zniknely encje zbroi - trzeba je pokazac widzom. */
