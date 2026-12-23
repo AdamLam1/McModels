@@ -41,6 +41,13 @@ player-model:
   # Lekkie kolysanie rak w spoczynku (jak u gracza w grze). Domyslnie wylaczone: stojacy model nie wysyla
   # wtedy zadnych aktualizacji encji. Wlaczone = bardziej "zywy" wyglad, ok. 40 aktualizacji/s na model i widza.
   idle-sway: false
+  # Ogony, wlosy, peleryny i szaliki zostaja w tyle przy biegu, obrocie i spadaniu.
+  loose-parts: true
+  # Ciosy i pociski trafiaja w to, co widac: takze w czesci modelu wystajace poza zwykla postac gracza.
+  # false = trafia sie tylko w prostopadloscian zwyklej postaci.
+  precise-hitboxes: true
+  # W widoku F5 kamera odsuwa sie dalej od duzych modeli, zeby miescily sie w kadrze.
+  camera-distance: true
 
 menu:
   # Wlasne GUI menu /models (tlo, przyciski i napisy z paczki zasobow, jak na duzych serwerach).

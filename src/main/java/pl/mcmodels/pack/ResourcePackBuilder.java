@@ -146,13 +146,11 @@ public final class ResourcePackBuilder {
                     RenderPart rp = renderParts.get(ri);
                     ModelSpec.Part part = spec.parts.get(rp.partIndex());
                     String path = id + "_r" + ri;
-                    JsonObject modelJson = buildPartModelJson(id, spec, part, rp, false);
+                    // jeden model z tintindex; o tym, czy to kopia dla wlasciciela, decyduje zabarwienie z definicji
+                    JsonObject modelJson = buildPartModelJson(id, spec, part, rp, true);
                     put(zip, "assets/" + NS + "/models/mm/" + path + ".json", modelJson.toString().getBytes(StandardCharsets.UTF_8));
-                    put(zip, "assets/" + NS + "/items/mm_" + path + ".json", itemDefinition(NS + ":mm/" + path).getBytes(StandardCharsets.UTF_8));
-                    // kopia dla wlasciciela: model z tintindex + definicja z zabarwieniem stalym
-                    JsonObject ownModelJson = buildPartModelJson(id, spec, part, rp, true);
-                    put(zip, "assets/" + NS + "/models/mmt/" + path + ".json", ownModelJson.toString().getBytes(StandardCharsets.UTF_8));
-                    put(zip, "assets/" + NS + "/items/mmt_" + path + ".json", tintedItemDefinition(NS + ":mmt/" + path).getBytes(StandardCharsets.UTF_8));
+                    put(zip, "assets/" + NS + "/items/mm_" + path + ".json", tintedItemDefinition(NS + ":mm/" + path, 0xFFFFFFFF).getBytes(StandardCharsets.UTF_8));
+                    put(zip, "assets/" + NS + "/items/mmt_" + path + ".json", tintedItemDefinition(NS + ":mm/" + path, OWN_COPY_TINT).getBytes(StandardCharsets.UTF_8));
                     partCount++;
                 }
                 // ikona do menu (zlozony model w pozycji neutralnej)
@@ -260,16 +258,16 @@ public final class ResourcePackBuilder {
     // prawie biale, aby z shaderami (Iris), ktore pomijaja item.vsh, kopia nie byla zabarwiona
     public static final int OWN_COPY_TINT = 0xFFFEFFFD;
 
-    /** Definicja przedmiotu z trybem "constant" - kolor wierzcholkow rgb(254, 255, 253) dla wlasnej kopii. */
-    public static String tintedItemDefinition(String model) {
+    /** Definicja przedmiotu z zabarwieniem: domyslnym albo z barwy (dyed_color), ktora czerwieni zranionego. */
+    public static String tintedItemDefinition(String model, int color) {
         JsonObject root = new JsonObject();
         JsonObject m = new JsonObject();
         m.addProperty("type", "minecraft:model");
         m.addProperty("model", model);
         JsonArray tints = new JsonArray();
         JsonObject tint = new JsonObject();
-        tint.addProperty("type", "minecraft:constant");
-        tint.addProperty("value", OWN_COPY_TINT);
+        tint.addProperty("type", "minecraft:dye");
+        tint.addProperty("default", color);
         tints.add(tint);
         m.add("tints", tints);
         root.add("model", m);

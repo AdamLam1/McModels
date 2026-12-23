@@ -101,6 +101,8 @@ public final class ModelSpec {
         public float[] rotation = {0, 0, 0}; // rotacja spoczynkowa (stopnie, X/Y/Z)
         /** Czesc swieci: zawsze pelna jasnosc, niezaleznie od swiatla otoczenia (oczy, lampki, plomienie). */
         public boolean glow;
+        /** Bezwladnosc luznej czesci (0 = sztywna, 1 = zwykla); NaN = wg nazwy (ogon, wlosy, peleryna...). */
+        public float sway = Float.NaN;
         public List<Cube> cubes = new ArrayList<>();
     }
 
@@ -185,6 +187,7 @@ public final class ModelSpec {
             po.add("pivot", floats(p.pivot));
             po.add("rotation", floats(p.rotation));
             if (p.glow) po.addProperty("glow", true);
+            if (!Float.isNaN(p.sway)) po.addProperty("sway", p.sway);
             JsonArray cubes = new JsonArray();
             for (Cube c : p.cubes) {
                 JsonObject co = new JsonObject();
@@ -265,6 +268,7 @@ public final class ModelSpec {
                 p.pivot = floats(po.getAsJsonArray("pivot"), 3);
                 p.rotation = floats(po.getAsJsonArray("rotation"), 3);
                 p.glow = po.has("glow") && po.get("glow").isJsonPrimitive() && po.get("glow").getAsBoolean();
+                if (po.has("sway")) p.sway = clamp(num(po, "sway", 0f), 0f, 3f);
                 for (JsonElement ce : po.getAsJsonArray("cubes")) {
                     JsonObject co = ce.getAsJsonObject();
                     Cube c = new Cube();

@@ -264,6 +264,34 @@ public final class McModelsPlugin extends JavaPlugin implements Listener, Comman
         displays.onJump(e.getPlayer());
     }
 
+    /** Cios w czesc modelu wystajaca poza zwykla postac: gra widzi tu klikniecie w powietrze albo w blok za modelem. */
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onLeftClick(org.bukkit.event.player.PlayerInteractEvent e) {
+        boolean block = e.getAction() == org.bukkit.event.block.Action.LEFT_CLICK_BLOCK;
+        if (!block && e.getAction() != org.bukkit.event.block.Action.LEFT_CLICK_AIR) return;
+        if (displays.onLeftClick(e.getPlayer()) && block) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGameMode(org.bukkit.event.player.PlayerGameModeChangeEvent e) {
+        displays.refreshSoon();
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onAttack(io.papermc.paper.event.player.PrePlayerAttackEntityEvent e) {
+        displays.onVanillaAttack(e.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onShoot(org.bukkit.event.entity.ProjectileLaunchEvent e) {
+        displays.onProjectile(e.getEntity());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTeleport(org.bukkit.event.player.PlayerTeleportEvent e) {
+        displays.onTeleport(e.getPlayer(), e.getTo());
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onInventoryClick(InventoryClickEvent e) {
         if (e.getWhoClicked() instanceof Player p) displays.onInventoryRefresh(p);
